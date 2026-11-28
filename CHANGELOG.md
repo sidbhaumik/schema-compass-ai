@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-11-28)
 
 ### Security
 - **Fixed identity spoofing.** Earlier versions trusted `X-Forwarded-Email` on every request, so anyone who could reach a directly exposed server could record decisions under someone else's name. Identity headers are now trusted only in `proxy` mode (`SCHEMA_COMPASS_AUTH=proxy`, automatic on Databricks Apps). Requests without identity are rejected.
@@ -9,6 +9,7 @@
 - **Upload hardening:** Excel zip-bomb and fake-file checks, row and column limits, and spreadsheet formula-injection protection in CSV exports.
 - **Supply chain:** pinned `requirements.lock` used by Docker and CI, `pip-audit` and CodeQL in CI, and weekly Dependabot updates. Added `SECURITY.md` and `CONTRIBUTING.md`.
 - The Docker quick start now publishes the port on `127.0.0.1` only.
+- Member email validation uses a linear check instead of a backtracking regular expression (CodeQL `py/polynomial-redos`).
 
 
 ## 1.1.0 (2026-11-24)
