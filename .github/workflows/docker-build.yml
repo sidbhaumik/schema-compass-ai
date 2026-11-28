@@ -2,15 +2,9 @@ name: Docker image check
 # Builds the image on pull requests (without publishing it) and smoke-tests the container,
 # so Dockerfile changes and Docker action updates are proven before they reach a release.
 on:
+  # Runs on every pull request so it can be a required check (a path filter would leave
+  # unrelated pull requests waiting for a check that never starts).
   pull_request:
-    paths:
-      - Dockerfile
-      - .dockerignore
-      - requirements.txt
-      - requirements.lock
-      - schema_compass/**
-      - samples/**
-      - .github/workflows/**
   workflow_dispatch:
 
 permissions:
