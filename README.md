@@ -426,7 +426,7 @@ python -m unittest discover -s tests -v
 | `schema_compass/security.py` | Sign-in modes, roles, CSRF, security headers, rate limits |
 | `samples/` | Four fictional sample scenarios: metadata, documents, answer keys and bulk lists |
 
-GitHub Actions runs the tests on every push. Publishing a GitHub release builds the Docker image for `linux/amd64` and `linux/arm64` and pushes it to the GitHub Container Registry. See [CHANGELOG.md](CHANGELOG.md) for release history.
+GitHub Actions runs the tests, a dependency vulnerability scan and CodeQL on every push. Pull requests that touch the Dockerfile, code or workflows also build the Docker image and smoke-test the container. Publishing a GitHub release builds the Docker image for `linux/amd64` and `linux/arm64` and pushes it to the GitHub Container Registry. See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## License
 
