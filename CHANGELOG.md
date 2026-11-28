@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Benchmark
+- New independent benchmark: Synthea → OMOP CDM v5.4, built from the OHDSI community's published field-level ETL mappings (227 target fields, pinned Apache-2.0 sources, two documented corrections). `python -m benchmarks.runner synthea_omop` compares Schema Compass with a name-similarity baseline. It reports accuracy by mapping type, top-3/top-5 recall, mean reciprocal rank, abstention on fields with no source, calibration and speed.
+- Results: the top suggestion is right for 20% of fields (right column in the top 5 for 34%, or 40% with embeddings), 86% of no-source fields are correctly left unmatched, and 3% of no-source fields get a confident wrong answer. A failure analysis shows domain vocabulary and weak table context cause most misses.
+- CI now fails if a change drops these results.
+
 ### Matching
 - Turning on embeddings no longer lowers accuracy on the bundled samples. The dense signal now embeds only business names and descriptions, gets a 20% share instead of 45%, and ignores cosines at or below 0.30 (`Weights.dense_floor` / `dense_ceiling`). Embeddings-on is now at least as accurate as keyword-only on all four samples and fixes the clinic `SCHEDULED_AT` false abstention. A new test checks this when `sentence-transformers` is installed.
 

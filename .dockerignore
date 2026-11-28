@@ -4,3 +4,4 @@ workspace
 runs
 **/__pycache__
 tests
+benchmarks
