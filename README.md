@@ -24,6 +24,7 @@ When teams migrate or consolidate data in Snowflake or Databricks, analysts spen
 - [How matching works](#how-matching-works)
 - [Command line and API](#command-line-and-api)
 - [Troubleshooting](#troubleshooting)
+- [Security](SECURITY.md)
 - [Development](#development)
 
 ## Get started in five minutes
@@ -67,10 +68,10 @@ Once the virtual environment is active (your prompt shows `(.venv)`), `python` a
 Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/) or another Docker engine. You don't need to clone anything: the prebuilt image runs on Intel/AMD and Apple Silicon.
 
 ```bash
-docker run -d --name schema-compass -p 8000:8000 -v compass-data:/data ghcr.io/sidbhaumik/schema-compass-ai:1.1.0
+docker run -d --name schema-compass -p 127.0.0.1:8000:8000 -v compass-data:/data ghcr.io/sidbhaumik/schema-compass-ai:1.1.0
 ```
 
-Open **http://localhost:8000**. Projects are stored in the `compass-data` volume and survive restarts and upgrades. Stop the container with `docker stop schema-compass`. To enable AI review, add `-e ANTHROPIC_API_KEY=sk-ant-...`. To upgrade, remove the container and run the same command with the new version, keeping the volume.
+Open **http://localhost:8000**. `127.0.0.1:` keeps the app reachable only from your own machine, which matters because single-user mode has no sign-in. Projects are stored in the `compass-data` volume and survive restarts and upgrades. Stop the container with `docker stop schema-compass`. To enable AI review, add `-e ANTHROPIC_API_KEY=sk-ant-...`. To upgrade, remove the container and run the same command with the new version, keeping the volume.
 
 To build the image from source instead, clone the repo and run `docker build -t schema-compass .`.
 
@@ -250,13 +251,30 @@ The first start downloads the model, about 90 MB.
 
 ## Deploy for a team
 
-The server has **no built-in login**. Run it on your own machine, or put it behind something that handles sign-in. If your proxy forwards the signed-in user (`X-Forwarded-Email`), decisions are recorded under that user automatically.
+Schema Compass has two sign-in modes, set with `SCHEMA_COMPASS_AUTH`:
+
+| Mode | Use it for | How identity works |
+| --- | --- | --- |
+| `local` (default) | One person on their own machine | No sign-in. Whoever reaches the port can do everything, so keep it on `127.0.0.1`. |
+| `proxy` | Teams | Users sign in through your identity-aware proxy (Databricks Apps, oauth2-proxy, an SSO gateway). The proxy passes their email in `X-Forwarded-Email`. Requests without it are rejected. Databricks Apps turns this mode on automatically. |
+
+There's no built-in password login, by design: use the sign-in your organization already has. In `proxy` mode, make sure the server is reachable **only** through the proxy, because the proxy is what makes the identity header trustworthy. See [SECURITY.md](SECURITY.md).
+
+**Roles.** In `proxy` mode each project has members with one of three roles:
+
+| Role | Can |
+| --- | --- |
+| Viewer | Search, see recommendations and decisions, export spreadsheets |
+| Reviewer | Everything a viewer can, plus approve or reject mappings, add documents, run bulk mapping and use AI review |
+| Owner | Everything a reviewer can, plus replace metadata, remove documents, manage members and visibility, view the activity log and delete the project |
+
+Whoever creates a project is its owner. New projects are visible only to their members. An owner can add people in **Project setup → Sharing**, or open the project to everyone signed in as viewers. Admins (`SCHEMA_COMPASS_ADMINS`) are owners of every project. Projects created before roles existed stay open to everyone signed in, as reviewers, until an owner adds members. Every upload, membership change, decision and deletion is recorded in the project's activity log.
 
 | Option | Steps |
 | --- | --- |
-| **Docker** | Run `ghcr.io/sidbhaumik/schema-compass-ai:<version>` as in [Option B](#option-b-docker) on a server behind your SSO proxy. Mount a persistent volume at `/data`. |
+| **Docker** | Run `ghcr.io/sidbhaumik/schema-compass-ai:<version>` behind your sign-in proxy with `-e SCHEMA_COMPASS_AUTH=proxy -e SCHEMA_COMPASS_ADMINS=you@company.com`. Mount a persistent volume at `/data`. |
 | **Databricks Apps** | See [Deploy on Databricks Apps](#deploy-on-databricks-apps) below. Databricks handles sign-in, each decision records the user's email, and projects persist on a Unity Catalog volume. |
-| **Any VM** | `python -m schema_compass.cli serve --host 0.0.0.0 --home /srv/schema-compass`, behind a reverse proxy with SSO. |
+| **Any VM** | `SCHEMA_COMPASS_AUTH=proxy python -m schema_compass.cli serve --host 127.0.0.1 --home /srv/schema-compass`, with your sign-in proxy on the same machine forwarding to it. |
 
 ### Deploy on Databricks Apps
 
@@ -279,12 +297,16 @@ Requires Databricks CLI v1.0 or later, signed in with `databricks auth login --p
    databricks workspace import-dir /tmp/sc-app /Workspace/Users/<you>/schema-compass --overwrite
    databricks apps deploy schema-compass --source-code-path /Workspace/Users/<you>/schema-compass
    ```
-4. **Open the app URL** shown by `databricks apps get schema-compass`, and grant your team **Can use** on the app. To update later, repeat step 3.
+4. **Open the app URL** shown by `databricks apps get schema-compass`, and grant your team **Can use** on the app. To make yourself an admin, add `SCHEMA_COMPASS_ADMINS` with your email to the `env` section of the `app.yaml` you upload; don't commit real addresses to a public repo. To update later, repeat step 3.
 
 To enable AI review, add a secret resource with the key `anthropic-api-key` holding your Anthropic key, uncomment the two lines at the end of `app.yaml`, and redeploy. Check startup with `databricks apps logs schema-compass`. The log line `restored N files from /Volumes/...` confirms that storage is connected.
 
 | Setting | Flag | Environment variable | Default |
 | --- | --- | --- | --- |
+| Sign-in mode | | `SCHEMA_COMPASS_AUTH` (`local` or `proxy`) | `local`; `proxy` on Databricks Apps |
+| Admins (owner of every project) | | `SCHEMA_COMPASS_ADMINS` (comma-separated emails) | none |
+| Who can create projects | | `SCHEMA_COMPASS_PROJECT_CREATORS` (`everyone` or `admins`) | `everyone` |
+| Identity header set by the proxy | | `SCHEMA_COMPASS_USER_HEADER` | `X-Forwarded-Email` |
 | Project storage | `--home` | `SCHEMA_COMPASS_HOME` | `./workspace` |
 | Durable storage on a UC volume | | `SCHEMA_COMPASS_VOLUME` (`/Volumes/<catalog>/<schema>/<volume>`) | off |
 | Host / port | `--host` / `--port` | `HOST` / `PORT` (or `DATABRICKS_APP_PORT`) | `127.0.0.1` / `8000` |
@@ -376,11 +398,13 @@ The web app's REST API is scoped to projects. Interactive docs are at **http://1
 | --- | --- |
 | `zsh: command not found: python` | macOS and Linux ship `python3`, not `python`. Create the environment with `python3 -m venv .venv`. After `source .venv/bin/activate`, `python` works. |
 | `Schema Compass needs Python 3.11 or later`, or errors mentioning `tomllib` or `X \| None` | The environment was created with an older Python, such as Apple's 3.9. Install 3.11 or later, delete the `.venv` folder, and create it again with the new Python. |
-| `Address already in use` | Another app is using port 8000. Run `serve --port 8001`, or `docker run -p 8001:8000 ...`. |
+| `Address already in use` | Another app is using port 8000. Run `serve --port 8001`, or `docker run -p 127.0.0.1:8001:8000 ...`. |
 | "Upload both source and target metadata to start matching" | Finish cards 1 and 2 in **Project setup**. |
 | "Could not find a column for TABLE_PHYSICAL_NAME" | The file needs a table name column and a column name column. Rename the headers to `table_name` and `column_name`, or see the recognized headers above. |
 | A document upload says "No usable content found" | S2T sheets need target/source table and column headers, and Slack exports need a `text` field per message. |
-| The **AI review** box is greyed out | The server didn't find `ANTHROPIC_API_KEY` when it started. Set the variable, then restart. |
+| The **AI review** box is greyed out | The server didn't find `ANTHROPIC_API_KEY` when it started, or you're a viewer on the project. Set the variable and restart, or ask a project owner for the reviewer role. |
+| "Sign-in required" (401) | The server runs in `proxy` mode but the request didn't come through the sign-in proxy. Open the app through its proxy URL. For single-user use, set `SCHEMA_COMPASS_AUTH=local`. |
+| "Missing request header" (403) | A script or old browser tab sent a change without the `X-Schema-Compass: 1` header. Reload the page. API clients must send that header on POST and DELETE requests. |
 | Everything scores low | The metadata probably lacks descriptions and business names. Check the quality report and enrich the files. |
 | The sample project is missing | It's only created when the workspace is empty. Select **New** and create any sample from there. |
 
@@ -398,7 +422,8 @@ python -m unittest discover -s tests -v
 | `schema_compass/knowledge.py` | Document ingestion, retrieval and evidence extraction |
 | `schema_compass/workspace.py` | Projects, flexible metadata import and quality reports |
 | `schema_compass/rerank.py` | Optional Claude review |
-| `schema_compass/api.py`, `static/index.html` | REST API and web app |
+| `schema_compass/api.py`, `static/` | REST API and web app |
+| `schema_compass/security.py` | Sign-in modes, roles, CSRF, security headers, rate limits |
 | `samples/` | Four fictional sample scenarios: metadata, documents, answer keys and bulk lists |
 
 GitHub Actions runs the tests on every push. Publishing a GitHub release builds the Docker image for `linux/amd64` and `linux/arm64` and pushes it to the GitHub Container Registry. See [CHANGELOG.md](CHANGELOG.md) for release history.

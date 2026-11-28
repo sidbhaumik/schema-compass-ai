@@ -9,6 +9,7 @@ import os
 import sys
 from pathlib import Path
 
+from . import __version__
 from .app import build_engine, load_settings
 
 DEFAULT_CONFIG = "schema-compass.toml"
@@ -118,9 +119,26 @@ def main(argv=None):
             from .rerank import reranker_from_env
 
             reranker = reranker_from_env(effort=os.environ.get("SCHEMA_COMPASS_EFFORT", "medium"))
-        print(f"Schema Compass: projects in {workspace.home}; AI review "
+        from .security import AuthConfig
+
+        try:
+            auth = AuthConfig.from_env()
+        except ValueError as error:
+            parser.exit(2, f"Error: {error}\n")
+        print(f"Schema Compass {__version__}: projects in {workspace.home}; sign-in mode {auth.mode}; AI review "
               f"{'on (' + reranker.model + ')' if reranker else 'off'}; open http://{args.host}:{args.port}")
-        uvicorn.run(create_app(workspace, embedder=embedder, reranker=reranker), host=args.host, port=args.port)
+        if auth.mode == "local" and args.host not in {"127.0.0.1", "localhost", "::1"}:
+            if os.environ.get("SCHEMA_COMPASS_CONTAINER"):
+                print("NOTE: single-user mode. Publish the port on localhost only (docker run -p 127.0.0.1:8000:8000); "
+                      "anyone who can reach it has full access. For teams use SCHEMA_COMPASS_AUTH=proxy.")
+            else:
+                print("WARNING: single-user mode is listening on all network interfaces. Anyone who can reach this "
+                      "port has full access. Use --host 127.0.0.1, or run behind sign-in with SCHEMA_COMPASS_AUTH=proxy.")
+        if auth.mode == "proxy":
+            print(f"Trusting the {auth.header} header for identity. Make sure clients can only reach this server "
+                  f"through your sign-in proxy. Admins: {len(auth.admins)} configured.")
+        uvicorn.run(create_app(workspace, embedder=embedder, reranker=reranker, auth=auth), host=args.host,
+                    port=args.port, server_header=False)
         return
 
     settings = load_settings(args.config)

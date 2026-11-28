@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- **Fixed identity spoofing.** Earlier versions trusted `X-Forwarded-Email` on every request, so anyone who could reach a directly exposed server could record decisions under someone else's name. Identity headers are now trusted only in `proxy` mode (`SCHEMA_COMPASS_AUTH=proxy`, automatic on Databricks Apps). Requests without identity are rejected.
+- **Project roles** (viewer, reviewer, owner), workspace admins (`SCHEMA_COMPASS_ADMINS`), private-by-default projects, an optional "everyone can view" setting, and a per-project activity log.
+- **Request protections:** a CSRF header on state-changing requests, a strict Content-Security-Policy (the UI's script and styles moved to `/static`), frame and sniffing protection, and rate limits on uploads, bulk mapping, AI review and writes.
+- **Upload hardening:** Excel zip-bomb and fake-file checks, row and column limits, and spreadsheet formula-injection protection in CSV exports.
+- **Supply chain:** pinned `requirements.lock` used by Docker and CI, `pip-audit` and CodeQL in CI, and weekly Dependabot updates. Added `SECURITY.md` and `CONTRIBUTING.md`.
+- The Docker quick start now publishes the port on `127.0.0.1` only.
+
+
 ## 1.1.0 (2026-11-24)
 
 ### Sample datasets

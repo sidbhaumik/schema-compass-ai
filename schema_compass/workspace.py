@@ -53,21 +53,69 @@ def _key(header: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", str(header or "").strip().lower()).strip("_")
 
 
+MAX_ROWS = 250_000          # rows per uploaded table file
+MAX_COLUMNS = 200           # columns (headers) per uploaded table file
+MAX_XLSX_UNCOMPRESSED = 200 * 1024 * 1024
+MAX_XLSX_ENTRIES = 2_000
+MAX_COMPRESSION_RATIO = 200
+
+
+def check_xlsx(data: bytes):
+    """Reject files that are not real workbooks, or that would expand into a zip bomb."""
+    import zipfile
+
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("This is not a valid Excel (.xlsx) file.")
+    entries = archive.infolist()
+    if len(entries) > MAX_XLSX_ENTRIES:
+        raise ValueError("The Excel file has too many internal parts.")
+    total = sum(e.file_size for e in entries)
+    if total > MAX_XLSX_UNCOMPRESSED:
+        raise ValueError("The Excel file expands to more than 200 MB. Split it or save it as CSV.")
+    for entry in entries:
+        if entry.compress_size and entry.file_size / entry.compress_size > MAX_COMPRESSION_RATIO:
+            raise ValueError("The Excel file is compressed suspiciously well and was rejected for safety.")
+    if "xl/workbook.xml" not in {e.filename for e in entries}:
+        raise ValueError("This is not a valid Excel (.xlsx) file.")
+
+
+def _limit(rows_iter, header_count: int) -> list:
+    if header_count > MAX_COLUMNS:
+        raise ValueError(f"The file has {header_count} columns; the limit is {MAX_COLUMNS}.")
+    rows = []
+    for row in rows_iter:
+        rows.append(row)
+        if len(rows) > MAX_ROWS:
+            raise ValueError(f"The file has more than {MAX_ROWS:,} rows. Split it into smaller files.")
+    return rows
+
+
 def read_table_file(filename: str, data: bytes) -> list[dict]:
     suffix = Path(filename).suffix.lower()
     if suffix == ".xlsx":
-        from openpyxl import load_workbook  # optional dependency
+        check_xlsx(data)
+        from openpyxl import load_workbook
 
         sheet = load_workbook(io.BytesIO(data), read_only=True, data_only=True).active
         rows = sheet.iter_rows(values_only=True)
-        header = [str(h or "") for h in next(rows)]
-        return [dict(zip(header, r)) for r in rows if any(v not in (None, "") for v in r)]
+        try:
+            header = [str(h or "") for h in next(rows)]
+        except StopIteration:
+            return []
+        body = _limit((r for r in rows if any(v not in (None, "") for v in r)), len(header))
+        return [dict(zip(header, r)) for r in body]
     text = data.decode("utf-8-sig", errors="replace")
     try:
         dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t|")
     except csv.Error:
         dialect = csv.excel
-    return list(csv.DictReader(io.StringIO(text), dialect=dialect))
+    reader = csv.DictReader(io.StringIO(text), dialect=dialect)
+    try:
+        return _limit(reader, len(reader.fieldnames or []))
+    except csv.Error as error:
+        raise ValueError(f"Could not read the CSV file: {error}")
 
 
 def normalize_metadata(rows: list[dict], default_platform: str = "SNOWFLAKE") -> tuple[list[dict], dict]:
@@ -157,6 +205,43 @@ class Project:
         (self.root / "project.json").write_text(json.dumps(self.meta, indent=2), encoding="utf-8")
         self.sync(self.root / "project.json")
 
+    # ---------------------------------------------------------------- access
+    def set_member(self, email: str, role: str | None):
+        """Add, change (role) or remove (role=None) a member. The last owner cannot be removed."""
+        email = email.strip()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            raise ValueError("Enter a valid email address.")
+        if role is not None and role not in ("viewer", "reviewer", "owner"):
+            raise ValueError("Role must be viewer, reviewer or owner.")
+        members = {k: v for k, v in (self.meta.get("members") or {}).items() if k.casefold() != email.casefold()}
+        if role:
+            members[email] = role
+        if self.meta.get("members") and "owner" not in members.values():
+            raise ValueError("A project needs at least one owner.")
+        self.meta["members"] = members
+        self.save_meta()
+
+    def set_visibility(self, visibility: str):
+        if visibility not in ("members", "everyone"):
+            raise ValueError("Visibility must be 'members' or 'everyone'.")
+        self.meta["visibility"] = visibility
+        self.save_meta()
+
+    def audit(self, user: str, action: str, **details):
+        """Append an entry to the project's activity log."""
+        entry = dict(at=datetime.now(timezone.utc).isoformat(timespec="seconds"), user=user, action=action, **details)
+        path = self.root / "audit.log"
+        with self._lock, open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
+        self.sync(path)
+
+    def audit_log(self, limit: int = 500) -> list[dict]:
+        path = self.root / "audit.log"
+        if not path.exists():
+            return []
+        lines = path.read_text(encoding="utf-8").splitlines()[-limit:]
+        return [json.loads(line) for line in reversed(lines) if line.strip()]
+
     def summary(self) -> dict:
         info = dict(self.meta)
         for side in ("source", "target"):
@@ -185,6 +270,8 @@ class Project:
         suffix = Path(filename).suffix.lower()
         if suffix not in KNOWLEDGE_TYPES:
             raise ValueError(f"Supported documents: {', '.join(sorted(KNOWLEDGE_TYPES))}")
+        if suffix == ".xlsx":
+            check_xlsx(data)
         safe = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(filename).name)
         self.knowledge_dir.mkdir(exist_ok=True)
         target = self.knowledge_dir / safe
@@ -261,7 +348,7 @@ class Workspace:
             raise KeyError(pid)
         return self._projects[pid]
 
-    def create(self, name: str, description: str = "") -> Project:
+    def create(self, name: str, description: str = "", owner: str | None = None) -> Project:
         name = name.strip()
         if not name:
             raise ValueError("Project name is required.")
@@ -270,7 +357,9 @@ class Workspace:
         root = self.home / "projects" / pid
         (root / "knowledge").mkdir(parents=True)
         meta = dict(id=pid, name=name, description=description.strip(),
-                    created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                    created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"), visibility="members")
+        if owner:
+            meta.update(created_by=owner, members={owner: "owner"})
         (root / "project.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         self.sync(root / "project.json")
         return self.get(pid)
@@ -283,10 +372,10 @@ class Workspace:
             project.save_meta()
             project.invalidate()
 
-    def create_from_sample(self, sample_dir: Path, name: str | None = None) -> Project:
+    def create_from_sample(self, sample_dir: Path, name: str | None = None, owner: str | None = None) -> Project:
         """Create a ready-to-use project from a bundled sample folder."""
         manifest = load_sample(sample_dir)
-        project = self.create(name or manifest["name"], manifest.get("scenario", ""))
+        project = self.create(name or manifest["name"], manifest.get("scenario", ""), owner=owner)
         for side in ("source", "target"):
             path = sample_dir / manifest[f"{side}_file"]
             project.import_metadata(side, path.name, path.read_bytes(), manifest.get(f"{side}_platform", "SNOWFLAKE"))

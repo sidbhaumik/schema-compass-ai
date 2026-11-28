@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
       - name: Run tests before publishing
         run: |
-          pip install -r requirements.txt
+          pip install -r requirements.txt -c requirements.lock
           python -m unittest discover -s tests
 
       - uses: docker/setup-qemu-action@v3

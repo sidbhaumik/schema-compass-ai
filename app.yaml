@@ -7,6 +7,13 @@ command: ["python", "-m", "schema_compass.cli", "serve", "--host", "0.0.0.0", "-
 env:
   - name: SCHEMA_COMPASS_VOLUME
     valueFrom: data-volume
+  # Databricks signs users in and sets X-Forwarded-Email, so identity comes from the platform.
+  - name: SCHEMA_COMPASS_AUTH
+    value: proxy
+  # Comma-separated admin emails (full access to every project). Set it on your deployed copy;
+  # don't commit real addresses to a public repository.
+  # - name: SCHEMA_COMPASS_ADMINS
+  #   value: you@example.com
 
 # Optional AI review: add a secret resource to the app (key "anthropic-api-key"), then uncomment:
 #  - name: ANTHROPIC_API_KEY

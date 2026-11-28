@@ -12,6 +12,7 @@ from schema_compass.rerank import ClaudeReranker, RerankResult, build_prompt
 from schema_compass.workspace import Workspace, normalize_metadata, read_table_file
 
 ROOT = Path(__file__).resolve().parents[1]
+CSRF = {"X-Schema-Compass": "1"}
 
 
 class FakeMessages:
@@ -73,7 +74,7 @@ class ApiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ws = Workspace(tmp)
             demo = ws.seed_demo(ROOT / "samples")
-            client = TestClient(create_app(ws))
+            client = TestClient(create_app(ws), headers=CSRF)
             self.assertEqual(client.get("/healthz").json()["status"], "ok")
             info = client.get(f"/api/projects/{demo.id}").json()
             self.assertTrue(info["ready"])
@@ -87,12 +88,13 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(client.post(f"{base}/match", json=dict(table="returns", rerank=True)).status_code, 400)
             self.assertEqual(client.get("/api/projects/missing").status_code, 404)
             top = r["candidates"][0]
-            ok = client.post(f"{base}/feedback", headers={"X-Forwarded-Email": "sso.user@example.com"},
+            # Single-user mode ignores identity headers: a forged header must not become the reviewer.
+            ok = client.post(f"{base}/feedback", headers={"X-Forwarded-Email": "forged@example.com"},
                              json=dict(target_table=r["target"]["table"]["id"], target_column="refund_amount",
                                        source_table=top["source_table"]["id"], source_column="RFND_AMT",
-                                       decision="approved"))
+                                       decision="approved", reviewer="qa"))
             self.assertEqual(ok.status_code, 200)
-            self.assertEqual(client.get(f"{base}/feedback").json()[0]["reviewer"], "sso.user@example.com")
+            self.assertEqual(client.get(f"{base}/feedback").json()[0]["reviewer"], "qa")
             self.assertIn("RFND_AMT", client.get(f"{base}/map-table.csv", params=dict(table="returns")).text)
             self.assertIn("RFND_AMT", client.get(f"{base}/approved.csv").text)
             suggestions = client.get(f"{base}/suggest", params=dict(q="cust")).json()
@@ -102,7 +104,7 @@ class ApiTests(unittest.TestCase):
     def test_self_service_project_flow(self):
         with tempfile.TemporaryDirectory() as tmp:
             ws = Workspace(tmp)
-            client = TestClient(create_app(ws))
+            client = TestClient(create_app(ws), headers=CSRF)
             pid = client.post("/api/projects", json=dict(name="Wave 2")).json()["id"]
             base = f"/api/projects/{pid}"
             self.assertEqual(client.post(f"{base}/match", json=dict(table="x")).status_code, 409)

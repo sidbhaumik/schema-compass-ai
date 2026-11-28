@@ -6,6 +6,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from .export import safe_cell
 from .knowledge import Evidence
 
 SCHEMA = """
@@ -94,7 +95,7 @@ class FeedbackStore:
             writer.writerow(["target_table", "target_column", "source_table", "source_column",
                              "confidence", "reviewer", "notes", "approved_at"])
             for r in rows:
-                writer.writerow([r["target_table"], r["target_column"], r["source_table"],
-                                 r["source_column"], r["confidence"], r["reviewer"], r["note"],
-                                 r["created_at"]])
+                writer.writerow([safe_cell(v) for v in (
+                    r["target_table"], r["target_column"], r["source_table"], r["source_column"],
+                    r["confidence"], r["reviewer"], r["note"], r["created_at"])])
         return len(rows)

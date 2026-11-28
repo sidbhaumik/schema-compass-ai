@@ -10,6 +10,7 @@ from schema_compass.storage import VolumeMirror
 from schema_compass.workspace import Workspace
 
 ROOT = Path(__file__).resolve().parents[1]
+CSRF = {"X-Schema-Compass": "1"}
 
 
 class FakeFiles:
@@ -44,7 +45,7 @@ def server(home, files):
     mirror.restore()
     ws = Workspace(home, sync=lambda p, deleted=False: mirror.remove(p) if deleted else mirror.push(p))
     ws.seed_demo(ROOT / "samples")
-    return TestClient(create_app(ws))
+    return TestClient(create_app(ws), headers=CSRF)
 
 
 class VolumeMirrorTests(unittest.TestCase):

@@ -11,6 +11,7 @@ from schema_compass.evaluate import evaluate
 from schema_compass.workspace import Workspace, list_samples
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+CSRF = {"X-Schema-Compass": "1"}
 
 
 class SampleTests(unittest.TestCase):
@@ -35,7 +36,7 @@ class SampleTests(unittest.TestCase):
 
     def test_sample_endpoints(self):
         with tempfile.TemporaryDirectory() as tmp:
-            client = TestClient(create_app(Workspace(tmp), samples_dir=SAMPLES))
+            client = TestClient(create_app(Workspace(tmp), samples_dir=SAMPLES), headers=CSRF)
             listed = client.get("/api/samples").json()
             self.assertEqual(listed[0]["id"], "retail-acquisition")
             created = client.post("/api/samples/people-analytics/projects").json()
