@@ -345,6 +345,19 @@ flowchart LR
 
 ### Measuring quality
 
+**Independent benchmark (the honest number).** The samples below were written for this project, so they flatter the matcher. [`benchmarks/`](benchmarks/) scores it against a real migration mapped by outside experts: Synthea's 18 patient-data tables onto 16 tables of the OMOP Common Data Model, using the OHDSI community's published field-level mappings (227 fields; source metadata has names and types but no descriptions; no team documents).
+
+| Measure | Name similarity (baseline) | Schema Compass | Schema Compass + embeddings |
+| --- | ---: | ---: | ---: |
+| Source column ranked first | 7% | 20% | 20% |
+| Right column in the top 5 | 12% | 34% | 40% |
+| Fields with no source correctly left unmatched | 2% | 86% | 91% |
+| Fields with no source scored 60+ (confidently wrong) | 26% | 3% | 2% |
+
+On unfamiliar data with no descriptions or documents, the top suggestion is right for about one field in five. That's three times better than a name search, and it rarely suggests something confidently when there's no real source. Most misses come from domain vocabulary (*person* vs *patient*, *visit* vs *encounter*) and from columns in unrelated tables outranking the matched table's columns. [`benchmarks/README.md`](benchmarks/README.md) has the full analysis and the planned fixes. CI fails if a change drops these numbers.
+
+**Bundled samples.**
+
 Every sample has a hand-labeled answer key (`gold_mappings.csv`). `python -m schema_compass.cli evaluate` reports top-1 accuracy, recall@3, and whether target columns with no source are correctly left unmatched. Results without and with each sample's reference documents:
 
 | Sample | Tables correct | Columns correct | Right column in top 3 | No-source columns left unmatched |
@@ -441,6 +454,7 @@ python -m unittest discover -s tests -v
 | `schema_compass/api.py`, `static/` | REST API and web app |
 | `schema_compass/security.py` | Sign-in modes, roles, CSRF, security headers, rate limits |
 | `samples/` | Four fictional sample scenarios: metadata, documents, answer keys and bulk lists |
+| `benchmarks/` | Independent benchmarks built from public expert mappings, and the runner that scores them |
 
 GitHub Actions runs the tests, a dependency vulnerability scan and CodeQL on every push. Pull requests also build the Docker image and smoke-test the container, and `main` requires all of these checks to pass before anything merges. Publishing a GitHub release builds the Docker image for `linux/amd64` and `linux/arm64` and pushes it to the GitHub Container Registry. See [CHANGELOG.md](CHANGELOG.md) for release history.
 
