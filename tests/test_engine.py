@@ -8,7 +8,7 @@ from schema_compass.engine import MatchEngine
 from schema_compass.evaluate import evaluate
 from schema_compass.feedback import FeedbackStore
 from schema_compass.knowledge import KnowledgeBase
-from schema_compass.text import normalize, role, type_compatibility
+from schema_compass.text import Glossary, normalize, role, role_only, type_compatibility
 
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = ROOT / "samples" / "retail-acquisition"
@@ -120,6 +120,77 @@ class EngineTests(unittest.TestCase):
         self.assertGreaterEqual(summary["table"]["top1_accuracy"], 0.88)
         self.assertGreaterEqual(summary["column"]["top1_accuracy"], 0.9)
         self.assertGreaterEqual(summary["column"]["recall_at_k"], 0.95)
+
+
+def tiny_catalog(rows, label):
+    fields = ("TABLE_PHYSICAL_NAME", "COLUMN_PHYSICAL_NAME", "COLUMN_DATATYPE")
+    return Catalog.from_rows([dict(zip(fields, r)) for r in rows], label)
+
+
+class GlossaryTests(unittest.TestCase):
+    def test_equivalences_are_additive_two_way_and_multi_word(self):
+        g = Glossary([("person", "patient"), ("concept_id", "code")])
+        self.assertEqual(len(g), 2)
+        self.assertEqual(normalize("PERSON_ID", synonyms=False, glossary=g).split()[:2], ["person", "identifier"])
+        self.assertIn("patient", normalize("PERSON_ID", glossary=g))
+        self.assertIn("person", normalize("patients", glossary=g))
+        self.assertIn("code", normalize("gender_concept_id", glossary=g))
+        self.assertNotIn("code", normalize("concept_name", glossary=g))  # needs the whole term
+
+    def test_no_domain_words_built_in(self):
+        self.assertNotIn("patient", normalize("person_id"))
+        self.assertNotIn("stop", normalize("end_date"))
+
+    def test_glossary_csv_is_loaded_as_glossary_not_s2t(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "terms.csv"
+            path.write_text("term,equivalent,notes\nend,stop|finish,Synthea uses STOP\n,orphan,\n")
+            kb = KnowledgeBase()
+            self.assertEqual(kb.add_path(path), 1)
+            self.assertEqual(kb.mappings, [])
+            self.assertEqual(kb.terms, [("end", "stop"), ("end", "finish")])
+            self.assertEqual(kb.chunks[0].kind, "glossary")
+            self.assertIn("stop", normalize("end_date", glossary=kb.glossary))
+
+    def test_glossary_changes_matches_for_its_project_only(self):
+        source = tiny_catalog([("src.conditions", "stop", "DATE"), ("src.conditions", "start", "DATE"),
+                               ("src.conditions", "description", "VARCHAR"),
+                               ("src.payers", "end_dt", "DATE"), ("src.payers", "name", "VARCHAR")], "source")
+        target = tiny_catalog([("tgt.condition_occurrence", "condition_end_date", "DATE"),
+                               ("tgt.condition_occurrence", "condition_start_date", "DATE")], "target")
+        t = target.find_table("condition_occurrence")
+        top = lambda e: e.match_column(t, t.column("condition_end_date"))["candidates"][0]["source_column"]["name"]
+        kb = KnowledgeBase()
+        kb.add_glossary_rows([dict(term="end", equivalent="stop")], "terms.csv")
+        self.assertEqual(top(MatchEngine(source, target, knowledge=kb)), "stop")
+        self.assertEqual(top(MatchEngine(source, target)), "end_dt")
+        trace = MatchEngine(source, target, knowledge=kb).match_column(t, t.column("condition_end_date"))["trace"]
+        self.assertIn("project glossary", trace[1]["detail"])
+
+
+class TablePreferenceTests(unittest.TestCase):
+    def test_matched_table_beats_look_alike_elsewhere_when_scores_are_low(self):
+        source = tiny_catalog([("src.devices", "start", "DATE"), ("src.devices", "stop", "DATE"),
+                               ("src.devices", "code", "VARCHAR"), ("src.devices", "udi", "VARCHAR"),
+                               ("src.devices", "device_desc", "VARCHAR"),
+                               ("src.claims", "id", "VARCHAR"), ("src.claims", "amount", "DECIMAL"),
+                               ("src.claims", "exposure_time", "DATE")], "source")
+        target = tiny_catalog([("tgt.device_exposure", "device_exposure_start_date", "DATE"),
+                               ("tgt.device_exposure", "device_source_value", "VARCHAR"),
+                               ("tgt.device_exposure", "unique_device_id", "VARCHAR")], "target")
+        e = MatchEngine(source, target)
+        t = target.find_table("device_exposure")
+        self.assertEqual(e.table_scores(t)[0]["table"].short_name, "devices")
+        result = e.match_column(t, t.column("device_exposure_start_date"))
+        self.assertEqual(result["candidates"][0]["source_table"]["name"], "src.devices")
+        self.assertEqual(e._table_lead(0.5, 0.5), 1.0)
+        self.assertAlmostEqual(e._table_lead(0.1, 0.5), e.weights.table_lead_floor)
+
+    def test_role_only_names(self):
+        self.assertTrue(role_only("ID"))
+        self.assertTrue(role_only("code"))
+        self.assertFalse(role_only("ORD_NBR"))
+        self.assertFalse(role_only("patient"))
 
 
 class FeedbackTests(unittest.TestCase):

@@ -5,7 +5,9 @@ The samples in `samples/` were written for this project, and the matcher was tun
 ```bash
 python -m benchmarks.runner synthea_omop                  # name-similarity baseline vs Schema Compass
 python -m benchmarks.runner synthea_omop --embeddings     # also with sentence-transformer embeddings
-python -m benchmarks.runner synthea_omop --misses 30      # list the fields it gets wrong
+python -m benchmarks.runner synthea_omop --split dev --misses 30   # list dev-split fields it gets wrong
+python -m benchmarks.runner synthea_omop --split test     # held-out tables only (score, don't study)
+python -m benchmarks.runner synthea_omop --embeddings --write   # refresh results.md for dev, test and all
 python -m benchmarks.synthea_omop.build                   # regenerate the data from the pinned upstream sources
 ```
 
@@ -16,7 +18,7 @@ python -m benchmarks.synthea_omop.build                   # regenerate the data 
 **What the matcher sees:**
 - **Source:** 18 Synthea tables (253 columns) with names and data types only. Synthea's column descriptions live in its wiki, which has no clear license, so there are none. Real source systems often lack descriptions too.
 - **Target:** 16 OMOP tables (254 fields) with data types and OMOP's official field guidance.
-- **No team documents.** The matcher works from metadata alone.
+- **No team documents by default.** One optional document is included: a 12-line project glossary, [`synthea_omop/documents/omop_synthea_glossary.csv`](synthea_omop/documents/omop_synthea_glossary.csv) (`person,patient`, `visit,encounter`, `end,stop`, `concept_id,code` and so on). Results are reported with and without it ("+ documents").
 
 **The answer key** (`synthea_omop/data/gold.csv`) has 227 target fields. A field counts as correct if the top suggestion is *any* column the experts list for it (some fields can come from several tables).
 
@@ -30,42 +32,72 @@ python -m benchmarks.synthea_omop.build                   # regenerate the data 
 
 Every input is pinned to an exact upstream commit and is Apache-2.0 licensed. See [`synthea_omop/data/SOURCES.md`](synthea_omop/data/SOURCES.md) for attribution and the two corrections made to clear mistakes in the upstream documentation.
 
+### Development and held-out tables
+
+The 16 OMOP tables are split once into two halves of 8 ([`synthea_omop/data/split.csv`](synthea_omop/data/split.csv)), balanced by mapping type:
+
+| Half | Tables | Direct | Transformed | Vocabulary lookup | No source |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Development | cost, death, device_exposure, location, measurement, observation, payer_plan_period, person | 24 | 23 | 13 | 60 |
+| Held-out test | care_site, condition_occurrence, drug_exposure, observation_period, procedure_occurrence, provider, visit_detail, visit_occurrence | 24 | 20 | 8 | 44 |
+
+`balanced_split` in `runner.py` produces the split deterministically: tables are taken largest first, and each goes to the half that keeps the per-type counts closest. A test checks the committed file matches it. Changes to the matcher are made while looking only at development misses. The held-out half is only scored. The split was made, and the baseline recorded, before any matcher change.
+
 ### Results
 
-From [`synthea_omop/results.md`](synthea_omop/results.md), keyword matching with no documents (the default configuration):
+From [`synthea_omop/results.md`](synthea_omop/results.md). **Held-out tables** (52 fields with a source, 44 without), keyword matching:
 
-| Measure | Name similarity (baseline) | Schema Compass | Schema Compass + embeddings |
-| --- | ---: | ---: | ---: |
-| Source table ranked first | 38% | 62% | 62% |
-| Source column ranked first | 7% | 20% | 20% |
-| Right column in the top 5 | 12% | 34% | 40% |
-| Fields with no source left unmatched | 2% | 86% | 91% |
-| Fields with no source scored 60+ (confidently wrong) | 26% | 3% | 2% |
-| Calibration error (lower is better) | 53 pts | 10 pts | 8 pts |
+| Measure | Name similarity | Before | Now | Now + glossary |
+| --- | ---: | ---: | ---: | ---: |
+| Source table ranked first | 38% | 62% | 62% | 88% |
+| Source column ranked first | 2% | 12% | **31%** | **83%** |
+| Right column in the top 5 | 2% | 33% | **62%** | **86%** |
+| ... ranked first and confident enough to recommend (40+) | 2% | 8% | 8% | 48% |
+| Fields with no source left unmatched | 4% | 96% | 98% | **73%** |
+| Fields with no source scored 60+ (confidently wrong) | 20% | 2% | 2% | 2% |
+| Calibration error (lower is better) | 59 pts | 21 pts | 8 pts | **40 pts** |
+
+**All 16 tables** (112 fields with a source, 104 without):
+
+| Measure | Name similarity | Before | Now | Now + glossary | Now + embeddings | Now + embeddings + glossary |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source table ranked first | 38% | 62% | 62% | 81% | 69% | 81% |
+| Source column ranked first | 7% | 20% | 39% | 75% | 42% | 78% |
+| Right column in the top 5 | 12% | 34% | 62% | 82% | 67% | 83% |
+| Fields with no source left unmatched | 2% | 86% | 89% | 79% | 94% | 90% |
+| Fields with no source scored 60+ (confidently wrong) | 26% | 3% | 3% | 3% | 3% | 3% |
+| Calibration error (lower is better) | 53 pts | 10 pts | 16 pts | 33 pts | 21 pts | 40 pts |
+
+"Before" is the matcher at the time the benchmark was added. "Now" includes three changes, all made by looking only at development misses:
+
+1. **The matched table counts.** A candidate column whose table scores well below the best-matched source table is scaled down (to 40% at 60% of the best table's score or lower). This is relative, so it still works when every table score is low. Before, the fixed `min_parent_table` cut-off treated most tables alike here.
+2. **Generic column names are read with their table.** A source column named only by its role (`ID`, `CODE`, `NAME`, `DESCRIPTION`) and shared by several tables is compared as "patients id" rather than "id". Names that carry an entity, such as `ORD_NBR` or `PATIENT`, are left alone.
+3. **Project glossary.** A team can upload a CSV with `term,equivalent` columns like any other document. Its equivalences feed name and description matching for that project only. Nothing medical is built into the matcher.
 
 **What this says:**
-- **On unseen, description-less source metadata, the top suggestion is right for about 1 field in 5, and the right column is in the top 5 for a third to 40%.** That's far below the near-perfect results on the bundled samples, and it's the honest number to judge the tool by today.
-- **It's much better than searching by name** (3× the top-1 accuracy), and it's **rarely confidently wrong**. It correctly says "no reliable source" for 86–91% of fields that have none, where a name search confidently proposes something for 26% of them.
-- **Its confidence is cautious but meaningful.** Most answers score under 40, the "no reliable source" range. Scores of 60–80 were right 83% of the time.
+- **Without any documents, the right column is now in the top 5 for about 60% of held-out fields, up from a third, and ranked first for 31%, up from 12%.** Misses where another table's column beat the matched table's own column fell from 44 to 8 across the benchmark.
+- **A 12-line glossary is the biggest lever.** With it, the top suggestion is right for 83% of held-out fields. Writing down a handful of vocabulary differences is worth doing on any migration.
+- **What got worse:**
+  - **Scores are more cautious than they should be.** With the glossary, calibration error is 40 points on held-out tables (33 across all tables, up from 10). Without it, held-out calibration improved (21 → 8), but across all tables it rose from 10 to 16. The reason is the same in both: more right answers now score under 40. With the glossary, 78% of held-out answers scored under 40 were correct. So "under 40" no longer reliably means "probably wrong". Read the ranking, not just the score, until confidence is recalibrated.
+  - **The glossary makes it worse at leaving no-source fields unmatched.** On held-out tables that fell from 98% to 73%. Fields such as `race_source_concept_id` (no source) and `race_concept_id` (from `patients.race`) look the same once `concept_id = code`, and metadata alone can't tell them apart. It still rarely scores them 60 or above (2%).
+  - **Embeddings add little now** (39% → 42% ranked first across all tables). With the glossary, they help ranking slightly but hurt calibration.
 
-### Why it misses (90 of 112 fields)
+### Why it still misses
 
-| Cause | Misses | Example |
-| --- | ---: | --- |
-| The right source table was ranked first, but a column from another table won | 44 | `condition_end_date` → `payer_transitions.end_date` instead of `conditions.stop` |
-| The target table was matched to the wrong source table | 38 | `death` → `claims_transactions` instead of `encounters` |
-| The right table, but the wrong column in it | 8 | |
+Across all 16 tables:
 
-Overlapping with those causes, **63 misses come down to domain vocabulary** that differs between the two standards: *person* vs *patient* (11), *visit* vs *encounter* (12), *end* vs *stop* (12), `*_concept_id` and `*_source_value` vs `code` (18), and date naming (10).
+| Cause | Misses (no documents) | Misses (with glossary) | Example |
+| --- | ---: | ---: | --- |
+| The target table was matched to the wrong source table | 37 | 16 | `death` → `observations` instead of `encounters` |
+| The right table, but the wrong column in it | 23 | 10 | `condition_end_date` → `conditions.start` instead of `stop` (without the glossary) |
+| The right table ranked first, but a column from another table won | 8 | 2 | `location_source_value` → `observations.value` instead of `patients.zip` |
 
 ### What would improve it
 
-1. **Respect the matched table.** When a source table clearly matches the target table, prefer its columns over look-alikes elsewhere (44 misses).
-2. **A project glossary.** Let teams upload their own word equivalences, such as `person = patient` or `visit = encounter`, as a document. Domain vocabulary shouldn't be hard-coded into the matcher (63 misses involve it).
-3. **Source descriptions.** Adding even short descriptions to source metadata is the single biggest input-side improvement.
-
-To avoid tuning to the test, these benchmark tables should be split into a development half (used while improving the matcher) and a held-out half (only scored), before any of these changes.
+1. **Recalibrate confidence** now that rankings are better, so scores again mean what they say. The no-source fields that the glossary makes look like real ones need a better signal than names.
+2. **Wrong-table matches.** Several OMOP tables are built from a Synthea table with a different name (`death` from `encounters`, `measurement` from `observations` and `procedures`, `cost` from five tables). Only documents, or S2T rows from an earlier wave, can bridge those.
+3. **Source descriptions.** Adding even short descriptions to source metadata is still the single biggest input-side improvement.
 
 ## Regression guard
 
-`tests/test_benchmarks.py` runs the benchmark in CI and fails if accuracy drops below the floors recorded here.
+`tests/test_benchmarks.py` runs the benchmark in CI and fails if accuracy drops below the floors recorded here, for all tables and for the held-out half with and without the glossary. It also checks the committed split matches `balanced_split`.

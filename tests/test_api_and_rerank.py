@@ -126,6 +126,8 @@ class ApiTests(unittest.TestCase):
             doc = client.post(f"{base}/knowledge", files=dict(file=("s2t.csv", s2t))).json()
             self.assertEqual(doc["mappings"], 1)
             self.assertEqual(client.post(f"{base}/knowledge", files=dict(file=("x.exe", "x"))).status_code, 400)
+            glossary = client.post(f"{base}/knowledge", files=dict(file=("terms.csv", "term,equivalent\nclient,customer\n"))).json()
+            self.assertEqual((glossary["passages"], glossary["mappings"]), (1, 0))
             r = client.post(f"{base}/match", json=dict(table="customer", column="customer_name")).json()
             self.assertEqual(r["candidates"][0]["source_table"]["name"], "SRC.CRM.CUST")
             self.assertEqual(r["candidates"][0]["source_column"]["name"], "CUST_NM")

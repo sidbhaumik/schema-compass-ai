@@ -184,6 +184,7 @@ Drop files on card 3. They are searched whenever you look up a field, and they c
 | Earlier S2T mapping sheets | `.csv`, `.xlsx` | Columns like `target_table, target_column, source_table, source_column`, plus optional `transformation` and `notes`. Common aliases are accepted. |
 | Slack conversations | `.json` | A channel export: a list of messages, or `{"channel": ..., "messages": [...]}`. Replies are grouped by thread. |
 | Notes, data dictionaries, runbooks | `.md`, `.txt` | Any text. It's split by heading. |
+| Project glossary | `.csv` | Columns `term,equivalent` (optional `notes`), one equivalence per row, e.g. `person,patient` or `concept_id,code`. Separate several equivalents with `\|`. Terms can be several words. Names and descriptions are matched as if the two sides were the same word, for this project only. |
 
 Each [sample](samples/) has examples in its `knowledge/` folder. A passage counts as evidence for a candidate only when it names both the target field and the source field. Each sentence is read separately. "Use X" counts only in a sentence that names the target. "Not X" or "instead of X" in such a sentence turns it into a warning. "X is deprecated" or "don't use X" warns wherever it appears. Notes like "heads up" or "time zone" become checks rather than votes. Phrases like "nothing to backfill", "no source" or "never stored" mark a target as having no source. If the passage names specific columns, the warning covers only those.
 
@@ -334,10 +335,10 @@ flowchart LR
 
 | Signal | What it captures |
 | --- | --- |
-| Name similarity | Physical and business names after expanding abbreviations (`CUST_NM` becomes customer name), folding plurals and adding business synonyms. Character and word TF-IDF. |
+| Name similarity | Physical and business names after expanding abbreviations (`CUST_NM` becomes customer name), folding plurals, adding business synonyms and applying the project glossary, if one was uploaded. Generic source names such as `ID` or `CODE` are read with their table (`patients id`). Character and word TF-IDF. |
 | Description similarity | Word TF-IDF over names plus descriptions. |
 | Semantic similarity *(optional)* | Sentence-transformer embeddings. |
-| Table fit | A column inherits its parent table's match strength. Tables are scored on how well their columns cover the target's columns. Columns from unrelated tables are marked as needing a join. |
+| Table fit | A column inherits its parent table's match strength. Tables are scored on how well their columns cover the target's columns. Columns from tables that score well below the best-matched table are scaled down, so a look-alike name elsewhere doesn't beat the matched table's own columns. They are also marked as needing a join. |
 | Data type and width | Same type, castable with a note (such as "decimal to integer may truncate"), or incompatible (score capped). A source text column wider than the target is flagged. |
 | Field role | Identifier, name, amount, date, flag and so on, so `product_name` doesn't map to `SKU_ID`. |
 | Evidence | S2T rows (strong), endorsements and warnings in Slack and notes, and "no source exists" statements. |
@@ -345,16 +346,21 @@ flowchart LR
 
 ### Measuring quality
 
-**Independent benchmark (the honest number).** The samples below were written for this project, so they flatter the matcher. [`benchmarks/`](benchmarks/) scores it against a real migration mapped by outside experts: Synthea's 18 patient-data tables onto 16 tables of the OMOP Common Data Model, using the OHDSI community's published field-level mappings (227 fields; source metadata has names and types but no descriptions; no team documents).
+**Independent benchmark (the honest number).** The samples below were written for this project, so they flatter the matcher. [`benchmarks/`](benchmarks/) scores it against a real migration mapped by outside experts: Synthea's 18 patient-data tables onto 16 tables of the OMOP Common Data Model, using the OHDSI community's published field-level mappings (227 fields; source metadata has names and types but no descriptions). The tables are split into a development half, used while improving the matcher, and a held-out half that is only scored. Held-out results:
 
-| Measure | Name similarity (baseline) | Schema Compass | Schema Compass + embeddings |
-| --- | ---: | ---: | ---: |
-| Source column ranked first | 7% | 20% | 20% |
-| Right column in the top 5 | 12% | 34% | 40% |
-| Fields with no source correctly left unmatched | 2% | 86% | 91% |
-| Fields with no source scored 60+ (confidently wrong) | 26% | 3% | 2% |
+| Measure | Name similarity (baseline) | Schema Compass before | Schema Compass now | Now + 12-line glossary |
+| --- | ---: | ---: | ---: | ---: |
+| Source column ranked first | 2% | 12% | 31% | 83% |
+| Right column in the top 5 | 2% | 33% | 62% | 86% |
+| Fields with no source correctly left unmatched | 4% | 96% | 98% | 73% |
+| Fields with no source scored 60+ (confidently wrong) | 20% | 2% | 2% | 2% |
+| Calibration error (lower is better) | 59 pts | 21 pts | 8 pts | 40 pts |
 
-On unfamiliar data with no descriptions or documents, the top suggestion is right for about one field in five. That's three times better than a name search, and it rarely suggests something confidently when there's no real source. Most misses come from domain vocabulary (*person* vs *patient*, *visit* vs *encounter*) and from columns in unrelated tables outranking the matched table's columns. [`benchmarks/README.md`](benchmarks/README.md) has the full analysis and the planned fixes. CI fails if a change drops these numbers.
+With metadata alone, the right column is now in the top 5 for about 60% of unseen fields. A short [project glossary](#4-add-reference-documents-optional-recommended) of vocabulary differences (*person* = *patient*, *visit* = *encounter*, *end* = *stop*) lifts the top suggestion to 83%. Two things got worse:
+- With the glossary, scores are too cautious: many right answers score under 40.
+- With the glossary, it's worse at leaving fields with no source unmatched: 73%, down from 98%.
+
+[`benchmarks/README.md`](benchmarks/README.md) has the full results, the misses that remain, and what changed. CI fails if a change drops these numbers.
 
 **Bundled samples.**
 
@@ -362,7 +368,7 @@ Every sample has a hand-labeled answer key (`gold_mappings.csv`). `python -m sch
 
 | Sample | Tables correct | Columns correct | Right column in top 3 | No-source columns left unmatched |
 | --- | ---: | ---: | ---: | ---: |
-| Retail acquisition | 9/9 → 9/9 | 66/66 → 66/66 | 66/66 → 66/66 | 5/6 → 6/6 |
+| Retail acquisition | 9/9 → 9/9 | 66/66 → 66/66 | 66/66 → 66/66 | 6/6 → 6/6 |
 | SaaS product analytics | 5/5 → 5/5 | 33/34 → 34/34 | 34/34 → 34/34 | 4/5 → 5/5 |
 | Clinic network EHR | 7/7 → 7/7 | 38/40 → 39/40 | 40/40 → 40/40 | 1/1 → 1/1 |
 | People analytics (HR) | 5/5 → 5/5 | 35/37 → 37/37 | 37/37 → 37/37 | 2/2 → 2/2 |
@@ -430,7 +436,7 @@ The web app's REST API is scoped to projects. Interactive docs are at **http://1
 | `Address already in use` | Another app is using port 8000. Run `serve --port 8001`, or `docker run -p 127.0.0.1:8001:8000 ...`. |
 | "Upload both source and target metadata to start matching" | Finish cards 1 and 2 in **Project setup**. |
 | "Could not find a column for TABLE_PHYSICAL_NAME" | The file needs a table name column and a column name column. Rename the headers to `table_name` and `column_name`, or see the recognized headers above. |
-| A document upload says "No usable content found" | S2T sheets need target/source table and column headers, and Slack exports need a `text` field per message. |
+| A document upload says "No usable content found" | S2T sheets need target/source table and column headers, glossaries need `term` and `equivalent` headers, and Slack exports need a `text` field per message. |
 | The **AI review** box is greyed out | The server didn't find `ANTHROPIC_API_KEY` when it started, or you're a viewer on the project. Set the variable and restart, or ask a project owner for the reviewer role. |
 | "Sign-in required" (401) | The server runs in `proxy` mode but the request didn't come through the sign-in proxy. Open the app through its proxy URL. For single-user use, set `SCHEMA_COMPASS_AUTH=local`. |
 | "Missing request header" (403) | A script or old browser tab sent a change without the `X-Schema-Compass: 1` header. Reload the page. API clients must send that header on POST and DELETE requests. |

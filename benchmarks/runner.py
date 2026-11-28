@@ -2,7 +2,14 @@
 
     python -m benchmarks.runner synthea_omop                 # keyword matching + name baseline
     python -m benchmarks.runner synthea_omop --embeddings    # also with sentence-transformer embeddings
+    python -m benchmarks.runner synthea_omop --split dev     # only the development tables
     python -m benchmarks.runner synthea_omop --write         # save results.md / results.json
+
+Splits: the target tables are divided once into a development half (look at its misses while
+improving the matcher) and a held-out test half (only ever scored). The split is stored in
+data/split.csv and produced by `balanced_split`, so it can be checked and regenerated.
+Optional team documents for a benchmark live in <benchmark>/documents/; when present, every
+Schema Compass system is also scored with them ("+ documents") so their effect is visible.
 
 A benchmark folder holds source_metadata.csv, target_metadata.csv and gold.csv. Each gold row is
 one target field with every acceptable source column ("table.column|table.column") and a
@@ -16,7 +23,7 @@ import csv
 import difflib
 import json
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,6 +35,7 @@ from schema_compass.text import normalize
 ROOT = Path(__file__).parent
 ABSTAIN_BELOW = 40.0          # the product's "No reliable source found" threshold
 MAPPED = ("direct", "transformed", "vocabulary_lookup")
+SPLIT_CATEGORIES = MAPPED + ("no_source",)
 BINS = ((0, 40), (40, 60), (60, 80), (80, 101))
 
 
@@ -53,11 +61,66 @@ def load_gold(folder: Path) -> list[GoldRow]:
                 for r in csv.DictReader(handle)]
 
 
+def balanced_split(gold: list[GoldRow]) -> dict[str, str]:
+    """Divide the target tables into equal "dev" and "test" halves with similar mix of mapping types.
+
+    Deterministic greedy partition: tables are taken largest first (fields with a source, then
+    fields without one, then name), and each goes to the half where the per-category field counts
+    of the two halves end up closest (sum of absolute differences over direct, transformed,
+    vocabulary lookup and no source). Ties go to the half with fewer tables, then to dev."""
+    counts: dict[str, Counter] = defaultdict(Counter)
+    for g in gold:
+        counts[g.target_table][g.category] += 1
+    mapped = lambda t: sum(counts[t][c] for c in MAPPED)
+    order = sorted(counts, key=lambda t: (-mapped(t), -counts[t]["no_source"], t))
+    totals, members = {"dev": Counter(), "test": Counter()}, {"dev": [], "test": []}
+
+    def imbalance(half: str, table: str) -> int:
+        other = "test" if half == "dev" else "dev"
+        mine = totals[half] + counts[table]
+        return sum(abs(mine[c] - totals[other][c]) for c in SPLIT_CATEGORIES)
+
+    for table in order:
+        open_halves = [h for h in ("dev", "test") if len(members[h]) < (len(order) + 1) // 2]
+        half = min(open_halves, key=lambda h: (imbalance(h, table), len(members[h]), h != "dev"))
+        totals[half] += counts[table]
+        members[half].append(table)
+    return {t: h for h, tables in members.items() for t in tables}
+
+
+def load_split(folder: Path) -> dict[str, str]:
+    path = folder / "split.csv"
+    if not path.exists():
+        return {}
+    with open(path, newline="", encoding="utf-8") as handle:
+        return {r["target_table"]: r["split"] for r in csv.DictReader(handle)}
+
+
+def write_split(folder: Path, split: dict[str, str]):
+    with open(folder / "split.csv", "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["target_table", "split"])
+        for table in sorted(split):
+            writer.writerow([table, split[table]])
+
+
+def select(gold: list[GoldRow], split: dict[str, str], which: str) -> list[GoldRow]:
+    if which == "all":
+        return gold
+    if not split:
+        raise SystemExit("This benchmark has no data/split.csv; use --split all.")
+    return [g for g in gold if split.get(g.target_table) == which]
+
+
 # --------------------------------------------------------------------------- systems
 class SchemaCompassSystem:
-    def __init__(self, source: Catalog, target: Catalog, embedder=None, label="Schema Compass"):
+    def __init__(self, source: Catalog, target: Catalog, embedder=None, label="Schema Compass",
+                 documents: Path | None = None):
         self.label = label
-        self.engine = MatchEngine(source, target, knowledge=KnowledgeBase(), embedder=embedder)
+        knowledge = KnowledgeBase()
+        if documents is not None:
+            knowledge.add_path(documents)
+        self.engine = MatchEngine(source, target, knowledge=knowledge, embedder=embedder)
         self.target = target
 
     def column(self, table: str, column: str, k: int = 10) -> Prediction:
@@ -199,32 +262,67 @@ def markdown(benchmark: str, results: list[dict]) -> str:
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("benchmark", help="folder under benchmarks/, e.g. synthea_omop")
+    parser.add_argument("--split", choices=("dev", "test", "all"), default="all",
+                        help="score the development tables, the held-out tables, or all (default)")
     parser.add_argument("--embeddings", nargs="?", const="sentence-transformers/all-MiniLM-L6-v2",
                         help="also run with a sentence-transformer model")
-    parser.add_argument("--write", action="store_true", help="save results.md and results.json")
+    parser.add_argument("--no-documents", action="store_true",
+                        help="skip the runs that use the benchmark's optional documents/ folder")
+    parser.add_argument("--write", action="store_true",
+                        help="save results.md and results.json (dev, test and all splits)")
     parser.add_argument("--misses", type=int, default=0, help="print the first N Schema Compass misses")
+    parser.add_argument("--write-split", action="store_true",
+                        help="regenerate data/split.csv with balanced_split and exit")
     args = parser.parse_args(argv)
     folder = ROOT / args.benchmark / "data"
     source = Catalog.from_csv(folder / "source_metadata.csv", "source")
     target = Catalog.from_csv(folder / "target_metadata.csv", "target")
     gold = load_gold(folder)
-    systems = [NameSimilarityBaseline(source, target), SchemaCompassSystem(source, target)]
+    if args.write_split:
+        write_split(folder, balanced_split(gold))
+        print(f"wrote {folder / 'split.csv'}")
+        return
+    split = load_split(folder)
+    documents = ROOT / args.benchmark / "documents"
+    documents = documents if documents.is_dir() and any(documents.iterdir()) and not args.no_documents else None
+    embedder = None
     if args.embeddings:
         from schema_compass.index import Embedder
 
-        systems.append(SchemaCompassSystem(source, target, Embedder(args.embeddings),
-                                           label="Schema Compass + embeddings"))
-    results = [evaluate(s, gold) for s in systems]
-    report = markdown(args.benchmark, results)
-    print(report)
+        embedder = Embedder(args.embeddings)
+
+    def systems():  # fresh per split so cached table scores don't flatter the timings
+        built = [NameSimilarityBaseline(source, target), SchemaCompassSystem(source, target)]
+        if documents:
+            built.append(SchemaCompassSystem(source, target, label="Schema Compass + documents", documents=documents))
+        if embedder:
+            built.append(SchemaCompassSystem(source, target, embedder, label="Schema Compass + embeddings"))
+            if documents:
+                built.append(SchemaCompassSystem(source, target, embedder, documents=documents,
+                                                 label="Schema Compass + embeddings + documents"))
+        return built
+
+    splits = ("dev", "test", "all") if args.write and split else (args.split,)
+    reports, slim = [], {}
+    for which in splits:
+        results = [evaluate(s, select(gold, split, which)) for s in systems()]
+        title = args.benchmark if which == "all" else f"{args.benchmark} ({which} split)"
+        reports.append(markdown(title, results))
+        slim[which] = [dict(system=r["system"], summary=r["summary"]) for r in results]
+        if which == args.split:
+            shown = results
+    report = "\n".join(reports)
+    print(report if args.write else markdown(
+        args.benchmark if args.split == "all" else f"{args.benchmark} ({args.split} split)", shown))
     if args.misses:
-        for r in [r for r in results[1]["rows"] if r["category"] in MAPPED and r["rank"] != 1][:args.misses]:
+        if args.split != "dev":
+            print("Note: look at dev-split misses while improving the matcher; held-out misses are for reporting only.")
+        for r in [r for r in shown[1]["rows"] if r["category"] in MAPPED and r["rank"] != 1][:args.misses]:
             print(f"MISS {r['table'].split('.')[-1]}.{r['column']} [{r['category']}] got {r['top']} "
                   f"({r['confidence']}), rank of right answer: {r['rank']}, expected {r['acceptable']}")
     if args.write:
         out = ROOT / args.benchmark
         (out / "results.md").write_text(report, encoding="utf-8")
-        slim = [dict(system=r["system"], summary=r["summary"]) for r in results]
         (out / "results.json").write_text(json.dumps(slim, indent=2), encoding="utf-8")
 
 
