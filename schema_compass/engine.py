@@ -17,7 +17,9 @@ from .text import role, role_compatibility, type_compatibility, type_family
 class Weights:
     label: float = 0.55
     description: float = 0.45
-    semantic: float = 0.45          # share given to dense similarity when an embedder is present
+    semantic: float = 0.20          # share given to dense similarity when an embedder is present
+    dense_floor: float = 0.30       # dense cosine at or below this counts as no evidence of a match
+    dense_ceiling: float = 0.85     # dense cosine at or above this counts as a full match
     table_coverage: float = 0.55    # share of table score from column coverage
     column_table_context: float = 0.30
     evidence_pull: float = 0.65     # how far positive evidence pulls a score toward 1
@@ -83,8 +85,12 @@ class MatchEngine:
         lexical = calibrate(lexical)
         if feats["semantic"] is None:
             return lexical
-        # Dense cosine for MiniLM-class models: unrelated ~0.2, paraphrase ~0.7+
-        dense = np.clip((feats["semantic"] - 0.2) / 0.55, 0, 1)
+        # Dense cosine for MiniLM-class models: random pairs ~0.2, but related-yet-wrong fields
+        # from the same domain often reach 0.3-0.6, and correct pairs average ~0.75. The floor
+        # sits above that background so topical overlap alone does not lift weak candidates
+        # (which would also break abstention), and the modest share lets dense break
+        # near-ties without overriding a clear lexical name match.
+        dense = np.clip((feats["semantic"] - w.dense_floor) / (w.dense_ceiling - w.dense_floor), 0, 1)
         return (1 - w.semantic) * lexical + w.semantic * dense
 
     def _evidence(self, target_table: Table, target_column: Column | None, source_table: Table,

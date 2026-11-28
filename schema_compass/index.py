@@ -35,6 +35,17 @@ def readable_text(item: Table | Column) -> str:
     return " ".join(parts)
 
 
+def dense_text(item: Table | Column) -> str:
+    """Text embedded for the dense signal: business name plus description only.
+
+    Physical names and datatypes are left out on purpose. The lexical label features and
+    the type check already score them, and embedding "(ORD_NBR) type NUMBER(18,0)" lifts
+    the background similarity between unrelated fields of the same type and naming style."""
+    name = item.short_name if isinstance(item, Table) else item.name
+    label = item.logical_name or normalize(name, synonyms=False)
+    return f"{label} - {item.description}" if item.description else label
+
+
 class Embedder:
     """Sentence-Transformer wrapper with an on-disk vector cache keyed by text hash."""
 
@@ -85,7 +96,7 @@ class SimilarityModel:
                        words=self.label_words.transform(labels),
                        full=self.full_words.transform(fulls), dense=None)
         if self.embedder is not None and items:
-            encoded["dense"] = self.embedder.encode([readable_text(i) for i in items])
+            encoded["dense"] = self.embedder.encode([dense_text(i) for i in items])
         return encoded
 
     @staticmethod

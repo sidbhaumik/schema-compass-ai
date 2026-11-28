@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Matching
+- Turning on embeddings no longer lowers accuracy on the bundled samples. The dense signal now embeds only business names and descriptions, gets a 20% share instead of 45%, and ignores cosines at or below 0.30 (`Weights.dense_floor` / `dense_ceiling`). Embeddings-on is now at least as accurate as keyword-only on all four samples and fixes the clinic `SCHEDULED_AT` false abstention. A new test checks this when `sentence-transformers` is installed.
+
 ### Build
 - Pull requests that touch the Dockerfile, code or workflows now build the Docker image for amd64 and arm64 and smoke-test the container (health, sample project, security headers, CSRF), without publishing anything.
 - GitHub Actions updated: `actions/checkout` v7, `docker/setup-buildx-action` v4, `docker/login-action` v4, `docker/metadata-action` v6, `docker/setup-qemu-action` v4.
