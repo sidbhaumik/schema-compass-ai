@@ -176,6 +176,15 @@ def normalize_metadata(rows: list[dict], default_platform: str = "SNOWFLAKE") ->
     return out, report
 
 
+def valid_email(value: str) -> bool:
+    """Basic address check without backtracking regular expressions (safe on hostile input)."""
+    if not value or len(value) > 254 or any(ch.isspace() for ch in value) or value.count("@") != 1:
+        return False
+    local, domain = value.split("@")
+    labels = domain.split(".")
+    return bool(local) and len(labels) >= 2 and all(labels)
+
+
 def _noop(path: Path, deleted: bool = False):
     pass
 
@@ -209,7 +218,7 @@ class Project:
     def set_member(self, email: str, role: str | None):
         """Add, change (role) or remove (role=None) a member. The last owner cannot be removed."""
         email = email.strip()
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        if not valid_email(email):
             raise ValueError("Enter a valid email address.")
         if role is not None and role not in ("viewer", "reviewer", "owner"):
             raise ValueError("Role must be viewer, reviewer or owner.")

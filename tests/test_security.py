@@ -120,6 +120,24 @@ class RequestProtectionTests(unittest.TestCase):
             AuthConfig.from_env({"SCHEMA_COMPASS_AUTH": "none"})
 
 
+class EmailValidationTests(unittest.TestCase):
+    def test_valid_and_invalid_addresses(self):
+        from schema_compass.workspace import valid_email
+
+        self.assertTrue(valid_email("a.b@example.co.uk"))
+        for bad in ("", "no-at", "a@b", "a@@b.com", "a b@c.com", "@b.com", "a@.com", "a@b.", "x" * 300 + "@b.com"):
+            self.assertFalse(valid_email(bad), bad)
+
+    def test_hostile_input_is_fast(self):
+        import time
+
+        from schema_compass.workspace import valid_email
+
+        start = time.perf_counter()
+        valid_email("a@" + "a." * 50_000 + "!")
+        self.assertLess(time.perf_counter() - start, 0.5)
+
+
 class UploadHardeningTests(unittest.TestCase):
     def test_zip_bomb_and_fake_xlsx_rejected(self):
         buffer = io.BytesIO()
