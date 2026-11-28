@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Build
+- Pull requests that touch the Dockerfile, code or workflows now build the Docker image for amd64 and arm64 and smoke-test the container (health, sample project, security headers, CSRF), without publishing anything.
+- GitHub Actions updated: `actions/checkout` v7, `docker/setup-buildx-action` v4, `docker/login-action` v4, `docker/metadata-action` v6, `docker/setup-qemu-action` v4.
+
 ## 1.2.0 (2026-11-28)
 
 ### Security

@@ -1,0 +1,66 @@
+name: Docker image check
+# Builds the image on pull requests (without publishing it) and smoke-tests the container,
+# so Dockerfile changes and Docker action updates are proven before they reach a release.
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - requirements.txt
+      - requirements.lock
+      - schema_compass/**
+      - samples/**
+      - .github/workflows/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: schema-compass
+          tags: type=ref,event=pr
+          labels: |
+            org.opencontainers.image.title=Schema Compass
+
+      - name: Build for linux/amd64 and load it locally
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: schema-compass:ci
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test the container
+        run: |
+          docker run -d --name sc -p 127.0.0.1:8000:8000 schema-compass:ci
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8000/healthz && break; sleep 1; done
+          curl -sf http://127.0.0.1:8000/healthz | grep -q '"status":"ok"'
+          # the sample project is created and the UI loads with its security headers
+          curl -sf http://127.0.0.1:8000/api/projects | grep -q "Retail acquisition"
+          curl -sfI http://127.0.0.1:8000/ | grep -qi "content-security-policy"
+          # changes without the CSRF header are refused
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"name":"x"}' http://127.0.0.1:8000/api/projects)" = "403"
+          docker logs sc | tail -5
+          docker rm -f sc
+
+      - name: Build for linux/arm64 too (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
