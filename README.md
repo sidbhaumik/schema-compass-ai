@@ -356,6 +356,22 @@ Every sample has a hand-labeled answer key (`gold_mappings.csv`). `python -m sch
 
 The one remaining clinic miss is correct but low-confidence (`SCHEDULED_AT` ← `APPT_TS`, scored below 40), so it's counted as unmatched.
 
+With [embeddings](#meaning-based-embeddings) turned on (`all-MiniLM-L6-v2`, documents loaded), every sample is at least as accurate as keyword-only matching, and the clinic sample improves:
+
+| Sample | Tables correct | Columns correct | Right column in top 3 | No-source columns left unmatched |
+| --- | ---: | ---: | ---: | ---: |
+| Retail acquisition | 9/9 | 66/66 | 66/66 | 6/6 |
+| SaaS product analytics | 5/5 | 34/34 | 34/34 | 5/5 |
+| Clinic network EHR | 7/7 | 40/40 | 40/40 | 1/1 |
+| People analytics (HR) | 5/5 | 37/37 | 37/37 | 2/2 |
+
+Embeddings measure topical closeness, not field role, so the blend is conservative:
+- Only the business name and description are embedded. Physical names and datatypes are already scored by the keyword and type checks.
+- The dense score gets a modest share (20%), and a cosine of 0.30 or below counts as no signal. Same-domain fields that are related but wrong often score 0.3 to 0.6. An earlier blend weighted embeddings at 45% from a 0.20 floor, which picked `SHPMT_ID` for a shipment's `order_id`, picked `DX_CD_SYS` for `ICD10_CODE`, and lifted `time_to_fill_days` (which has no source) over the abstain line.
+- Some margins are still narrow: `ORD_NBR` beats `SHPMT_ID` 91 to 89, and `DX_CD` beats `DX_CD_SYS` 53 to 52. Re-check them if you change `Weights`.
+
+`tests/test_embeddings.py` runs this comparison when `sentence-transformers` is installed.
+
 The scoring weights were tuned on the retail sample, and the other three were written afterwards as a check. All are small and synthetic, so treat these results as a regression check, not a benchmark. Before relying on the confidence bands for a real program:
 1. Label 50 to 100 fields from your own migration, including look-alikes and fields with no source.
 2. Run `evaluate --gold your_labels.csv`.
