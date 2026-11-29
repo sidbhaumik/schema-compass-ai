@@ -293,7 +293,7 @@ class Project:
             raise ValueError(f"Could not read {safe}: {error}") from error
         if chunks == 0:
             target.unlink(missing_ok=True)
-            raise ValueError(f"No usable content found in {safe}. S2T sheets need target/source table and column headers.")
+            raise ValueError(f"No usable content found in {safe}. S2T sheets need target/source table and column headers; glossaries need term and equivalent columns.")
         self.sync(target)
         self.invalidate()
         return dict(file=safe, passages=chunks, mappings=len(probe.mappings))

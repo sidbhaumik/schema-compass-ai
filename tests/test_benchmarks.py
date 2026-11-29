@@ -2,11 +2,13 @@ import csv
 import unittest
 from pathlib import Path
 
-from benchmarks.runner import NameSimilarityBaseline, SchemaCompassSystem, evaluate, load_gold
+from benchmarks.runner import (NameSimilarityBaseline, SchemaCompassSystem, balanced_split, evaluate, load_gold,
+                               load_split, select)
 from benchmarks.synthea_omop.build import category, parse_ddl, resolve_sources, section_tables
 from schema_compass.catalog import Catalog
 
 DATA = Path(__file__).resolve().parents[1] / "benchmarks" / "synthea_omop" / "data"
+DOCUMENTS = DATA.parent / "documents"
 KNOWN = {"patients": [("id", "VARCHAR", None), ("race", "VARCHAR", None), ("ethnicity", "VARCHAR", None)],
          "encounters": [("id", "VARCHAR", None), ("provider", "VARCHAR", None), ("start", "DATE", None)],
          "observations": [("date", "DATE", None), ("start", "DATE", None), ("encounter", "VARCHAR", None),
@@ -52,17 +54,46 @@ class BenchmarkDataTests(unittest.TestCase):
             self.assertTrue(row.category == "table" or target.column(row.target_column) is not None)
         self.assertEqual(sum(r.category != "table" for r in self.gold), 227)
 
+    def test_split_is_balanced_and_reproducible(self):
+        split = load_split(DATA)
+        self.assertEqual(split, balanced_split(self.gold))
+        self.assertEqual(sorted(split), sorted({g.target_table for g in self.gold}))
+        self.assertEqual(sum(v == "dev" for v in split.values()), sum(v == "test" for v in split.values()))
+        for category in ("direct", "transformed", "vocabulary_lookup", "no_source"):
+            dev, test = (sum(g.category == category for g in select(self.gold, split, h)) for h in ("dev", "test"))
+            self.assertLessEqual(abs(dev - test), max(6, (dev + test) // 4), category)
+
     def test_accuracy_floors(self):
         """Fails if a change makes Schema Compass worse on the independent benchmark.
         Floors sit just under the recorded results in benchmarks/synthea_omop/results.md."""
         s = evaluate(SchemaCompassSystem(self.source, self.target), self.gold)["summary"]
         self.assertGreaterEqual(s["table_top1"]["rate"], 0.62)
-        self.assertGreaterEqual(s["column_top1"]["rate"], 0.19)
-        self.assertGreaterEqual(s["column_recall_at_5"]["rate"], 0.33)
-        self.assertGreaterEqual(s["no_source_left_unmatched"]["rate"], 0.85)
+        self.assertGreaterEqual(s["column_top1"]["rate"], 0.38)
+        self.assertGreaterEqual(s["column_recall_at_5"]["rate"], 0.61)
+        self.assertGreaterEqual(s["no_source_left_unmatched"]["rate"], 0.88)
         self.assertLessEqual(s["no_source_confidently_wrong"]["rate"], 0.05)
         baseline = evaluate(NameSimilarityBaseline(self.source, self.target), self.gold)["summary"]
         self.assertGreater(s["column_top1"]["rate"], baseline["column_top1"]["rate"])
+
+    def test_held_out_floors_with_and_without_glossary(self):
+        held_out = select(self.gold, load_split(DATA), "test")
+        plain = evaluate(SchemaCompassSystem(self.source, self.target), held_out)["summary"]
+        self.assertGreaterEqual(plain["column_top1"]["rate"], 0.30)
+        self.assertGreaterEqual(plain["column_recall_at_5"]["rate"], 0.61)
+        glossary = evaluate(SchemaCompassSystem(self.source, self.target, documents=DOCUMENTS), held_out)["summary"]
+        self.assertGreaterEqual(glossary["column_top1"]["rate"], 0.59)
+        self.assertGreaterEqual(glossary["column_recall_at_5"]["rate"], 0.64)
+        self.assertGreaterEqual(glossary["no_source_left_unmatched"]["rate"], 0.79)
+        self.assertLessEqual(glossary["no_source_confidently_wrong"]["rate"], 0.05)
+
+    def test_benchmark_glossary_has_no_held_out_answers(self):
+        """A held-out score is only honest if the glossary was written without held-out answers.
+        These entries map held-out tables (care_site -> organizations, drug_exposure ->
+        medications) and were removed for that reason; see benchmarks/README.md. New entries must
+        be justified by development-table misses only, which a reviewer has to check by hand."""
+        text = "\n" + (DOCUMENTS / "omop_synthea_glossary.csv").read_text(encoding="utf-8").lower()
+        for leaked in ("\ncare_site,organization", "\ndrug,medication"):
+            self.assertNotIn(leaked, text)
 
 
 if __name__ == "__main__":

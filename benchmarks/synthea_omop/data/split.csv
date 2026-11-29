@@ -1,0 +1,17 @@
+target_table,split
+omop.cdm.care_site,test
+omop.cdm.condition_occurrence,test
+omop.cdm.cost,dev
+omop.cdm.death,dev
+omop.cdm.device_exposure,dev
+omop.cdm.drug_exposure,test
+omop.cdm.location,dev
+omop.cdm.measurement,dev
+omop.cdm.observation,dev
+omop.cdm.observation_period,test
+omop.cdm.payer_plan_period,dev
+omop.cdm.person,dev
+omop.cdm.procedure_occurrence,test
+omop.cdm.provider,test
+omop.cdm.visit_detail,test
+omop.cdm.visit_occurrence,test

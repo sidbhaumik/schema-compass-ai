@@ -1,0 +1,11 @@
+term,equivalent,notes
+person,patient,OMOP calls the individual a person; Synthea calls them a patient
+visit,encounter,An OMOP visit is a Synthea encounter
+end,stop,OMOP end dates; Synthea STOP columns
+concept_id,code,OMOP concept ids are looked up from the source code
+source_value,code,OMOP keeps the original source code in *_source_value
+location,address,OMOP location is a postal address
+birthdate,birth date,Synthea stores one BIRTHDATE column
+deathdate,death date,Synthea stores one DEATHDATE column
+datetime,date,OMOP keeps a date and a datetime for most events
+unique_device_id,udi,Unique device identifier

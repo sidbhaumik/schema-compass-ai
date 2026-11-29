@@ -21,7 +21,7 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from .catalog import Column, Table
-from .text import normalize, short_name
+from .text import MAX_GLOSSARY_TERM_LENGTH, MAX_GLOSSARY_TERMS, Glossary, normalize, short_name
 
 S2T_ALIASES = {
     "target_table": ("target_table", "tgt_table", "target table", "target_table_name"),
@@ -50,7 +50,7 @@ POSITIVE = re.compile(r"(maps? to|map\b|mapped|->|→|=|same as|equivalent|corre
 @dataclass
 class Chunk:
     id: str
-    kind: str  # s2t | slack | doc
+    kind: str  # s2t | slack | doc | glossary
     source: str
     title: str
     text: str
@@ -74,6 +74,13 @@ class Evidence:
                     source=self.source, snippet=self.snippet)
 
 
+def is_glossary_csv(path: Path) -> bool:
+    """A CSV whose header has ``term`` and ``equivalent`` columns is a glossary, not an S2T sheet."""
+    with open(path, newline="", encoding="utf-8") as handle:
+        header = next(csv.reader(handle), [])
+    return {"term", "equivalent"} <= {h.strip().lower() for h in header}
+
+
 def _pattern(identifier: str) -> re.Pattern:
     return re.compile(rf"(?<![\w]){re.escape(identifier)}(?![\w])", re.I)
 
@@ -86,6 +93,8 @@ class KnowledgeBase:
     def __init__(self):
         self.chunks: list[Chunk] = []
         self.mappings: list[dict] = []  # structured S2T rows
+        self.terms: list[tuple[str, str]] = []  # glossary equivalences (term, equivalent)
+        self._glossary: Glossary | None = None
         self._vectorizer = None
         self._matrix = None
 
@@ -97,7 +106,9 @@ class KnowledgeBase:
             return sum(self.add_path(p) for p in sorted(path.rglob("*")) if p.is_file())
         before = len(self.chunks)
         suffix = path.suffix.lower()
-        if suffix == ".csv":
+        if suffix == ".csv" and is_glossary_csv(path):
+            self.add_glossary_csv(path)
+        elif suffix == ".csv":
             self.add_s2t_csv(path)
         elif suffix == ".json":
             self.add_slack_export(path)
@@ -125,6 +136,40 @@ class KnowledgeBase:
                                      title=f"S2T: {row['target_table']}.{row['target_column']}",
                                      text=text, meta=row))
         self._vectorizer = None
+
+    def add_glossary_rows(self, rows, source: str):
+        """Rows with ``term`` and ``equivalent`` columns (several equivalents may be separated by |)."""
+        for number, raw in enumerate(rows, 1):
+            lowered = {str(k).strip().lower(): str(v or "").strip() for k, v in raw.items() if k is not None}
+            term = lowered.get("term", "")
+            equivalents = [e.strip() for e in lowered.get("equivalent", "").split("|") if e.strip()]
+            if not term or not equivalents:
+                continue
+            if any(len(t) > MAX_GLOSSARY_TERM_LENGTH for t in [term, *equivalents]):
+                raise ValueError(f"Glossary row {number} has a term longer than {MAX_GLOSSARY_TERM_LENGTH} characters.")
+            if len(self.terms) + len(equivalents) > MAX_GLOSSARY_TERMS:
+                raise ValueError(f"Glossaries are limited to {MAX_GLOSSARY_TERMS:,} equivalences per project. "
+                                 "Keep the terms that differ between the two systems; the matcher already "
+                                 "expands common abbreviations.")
+            notes = lowered.get("notes", "")
+            self.terms += [(term, e) for e in equivalents]
+            self.chunks.append(Chunk(id=f"{source}#{number}", kind="glossary", source=source,
+                                     title=f"Glossary: {term}",
+                                     text=f"{term} = {' = '.join(equivalents)}" + (f". {notes}" if notes else ""),
+                                     meta=dict(term=term, equivalents=equivalents)))
+        self._glossary = None
+        self._vectorizer = None
+
+    def add_glossary_csv(self, path: Path):
+        with open(path, newline="", encoding="utf-8") as handle:
+            self.add_glossary_rows(csv.DictReader(handle), path.name)
+
+    @property
+    def glossary(self) -> Glossary:
+        """This project's word equivalences, used to normalize names and descriptions."""
+        if self._glossary is None:
+            self._glossary = Glossary(self.terms)
+        return self._glossary
 
     def add_s2t_csv(self, path: Path):
         with open(path, newline="", encoding="utf-8") as handle:
@@ -185,13 +230,13 @@ class KnowledgeBase:
             self._vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True,
                                                token_pattern=r"(?u)\b\w+\b")
             self._matrix = self._vectorizer.fit_transform(
-                [normalize(c.title + " " + c.text) for c in self.chunks])
+                [normalize(c.title + " " + c.text, glossary=self.glossary) for c in self.chunks])
 
     def search(self, query: str, k: int = 5, min_score: float = 0.05) -> list[tuple[Chunk, float]]:
         self._ensure_index()
         if self._vectorizer is None:
             return []
-        scores = (self._vectorizer.transform([normalize(query)]) @ self._matrix.T).toarray()[0]
+        scores = (self._vectorizer.transform([normalize(query, glossary=self.glossary)]) @ self._matrix.T).toarray()[0]
         order = np.argsort(-scores)[:k]
         return [(self.chunks[i], float(scores[i])) for i in order if scores[i] >= min_score]
 
@@ -234,7 +279,7 @@ class KnowledgeBase:
         table_terms = [t for t in (target_table.short_name, target_table.logical_name) if t]
         found = []
         for chunk in self.chunks:
-            if chunk.kind == "s2t" or not NO_SOURCE.search(chunk.text):
+            if chunk.kind in {"s2t", "glossary"} or not NO_SOURCE.search(chunk.text):
                 continue
             text = chunk.text
             named = [c for c in target_table.columns if _mentions(text, c.name)]
@@ -263,7 +308,7 @@ class KnowledgeBase:
         source_ident = source_column.name if source_column else source_table.short_name
         ident = re.escape(source_ident)
         for chunk in self.chunks:
-            if chunk.kind == "s2t":
+            if chunk.kind in {"s2t", "glossary"}:
                 continue
             text = chunk.text
             if not _mentions(text, source_ident):

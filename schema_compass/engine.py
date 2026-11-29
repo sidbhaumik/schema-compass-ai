@@ -10,7 +10,7 @@ from .catalog import Catalog, Column, Table
 from .feedback import FeedbackStore
 from .index import Embedder, SimilarityModel, readable_text
 from .knowledge import Evidence, KnowledgeBase
-from .text import role, role_compatibility, type_compatibility, type_family
+from .text import role, role_compatibility, role_only, type_compatibility, type_family
 
 
 @dataclass
@@ -25,8 +25,19 @@ class Weights:
     evidence_pull: float = 0.65     # how far positive evidence pulls a score toward 1
     evidence_push: float = 0.60     # how far negative evidence pushes a score toward 0
     min_parent_table: float = 0.45   # below this the parent table is not a plausible match
+    # Relative table preference: a parent table scoring well below the best-matched source table
+    # is scaled down, even when every table score is low. At or above table_lead_full of the best
+    # score there is no change; at or below table_lead_none the score is multiplied by table_lead_floor.
+    table_lead_full: float = 0.90
+    table_lead_none: float = 0.60
+    table_lead_floor: float = 0.40
     llm_blend: float = 0.60         # share of final score from the LLM reranker when enabled
 
+
+# A source column named only by its role (ID, CODE, NAME, DESCRIPTION...) and shared by at least
+# this many source tables says little on its own, so it is compared together with its table name
+# ("patients id"). Names that carry an entity (ORD_NBR, PATIENT) are left alone.
+GENERIC_NAME_TABLES = 2
 
 BANDS = (
     (80, "high", "Strong match: quick SME confirmation"),
@@ -64,8 +75,13 @@ class MatchEngine:
         self.feedback = feedback
         self.reranker = reranker
         self.weights = weights or Weights()
+        tables_per_name: dict[str, set[str]] = {}
+        for column in source.columns:
+            tables_per_name.setdefault(column.name.casefold(), set()).add(column.table.id)
+        generic = [c for c in source.columns if role_only(c.name)
+                   and len(tables_per_name[c.name.casefold()]) >= GENERIC_NAME_TABLES]
         corpus = source.tables + target.tables + source.columns + target.columns
-        self.model = SimilarityModel(corpus, embedder)
+        self.model = SimilarityModel(corpus, embedder, glossary=self.knowledge.glossary, qualify=generic)
         self.src_tables = self.model.encode(source.tables)
         self.src_columns_list = source.columns
         self.src_columns = self.model.encode(self.src_columns_list)
@@ -103,6 +119,20 @@ class MatchEngine:
             found += self.feedback.evidence(target_table.id, target_column.name if target_column else None,
                                             source_table.id, source_column.name if source_column else None)
         return found
+
+    def _table_lead(self, context: float, best: float) -> float:
+        """Multiplier for a candidate column given how its parent table compares with the best table.
+
+        Columns from the top-matched source tables keep their score; columns from tables that score
+        well below the leader are scaled down, so a look-alike name elsewhere in the source does not
+        beat the matched table's own columns. Relative, so it still discriminates when all table
+        scores are low."""
+        w = self.weights
+        if best <= 0:
+            return 1.0
+        ratio = context / best
+        position = (ratio - w.table_lead_none) / (w.table_lead_full - w.table_lead_none)
+        return float(w.table_lead_floor + (1 - w.table_lead_floor) * np.clip(position, 0, 1))
 
     def _apply_evidence(self, score: float, evidence: list[Evidence]) -> float:
         w = self.weights
@@ -185,6 +215,7 @@ class MatchEngine:
         tables = self.table_scores(target_table)
         table_score = {r["table"].id: r["score"] for r in tables}
         table_rank = {r["table"].id: i for i, r in enumerate(tables, 1)}
+        best_table = tables[0]["score"] if tables else 0.0
         query = self.model.encode([target_column])
         feats = SimilarityModel.compare(query, self.src_columns)
         field = self._blend(feats)
@@ -221,8 +252,9 @@ class MatchEngine:
                     and type_family(target_column.data_type) == "TEXT":
                 issues.append(f"Source width {column.length} exceeds target width {target_column.length}; "
                               "profile values before loading.")
-            if context < w.min_parent_table:
-                score *= 0.6
+            lead = self._table_lead(context, best_table)
+            score *= (0.6 if context < w.min_parent_table else 1.0) * lead
+            if context < w.min_parent_table or lead < (1 + w.table_lead_floor) / 2:
                 issues.append(f"Parent table {parent.short_name} is not a plausible match for "
                               f"{target_table.short_name}; this would need a join or derivation.")
             evidence = self._evidence(target_table, target_column, parent, column)
@@ -314,7 +346,9 @@ class MatchEngine:
             dict(step="Searched the source metadata",
                  detail=f"Compared against {len(self.source)} tables and {len(self.source.columns)} columns using "
                         f"keyword and meaning-based similarity"
-                        + (" plus embeddings." if self.model.embedder else ".")),
+                        + (" plus embeddings." if self.model.embedder else ".")
+                        + (f" Names and descriptions were read with the project glossary "
+                           f"({len(self.knowledge.glossary)} word equivalences)." if self.knowledge.glossary else "")),
             dict(step="Shortlisted candidates",
                  detail=f"Scored {considered} {'columns' if target_column else 'tables'} in detail, checking "
                         + ("data type, length, field role and parent table." if target_column

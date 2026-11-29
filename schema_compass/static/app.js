@@ -286,7 +286,7 @@ function renderSetup() {
   $("#tgtCard").innerHTML = metaCard("target", 2, "Target metadata", "The data products you are building, in Snowflake or Databricks.");
   const files = p.knowledge_files || [];
   $("#docCard").innerHTML = `<h2><span class="step-n ${files.length ? "done" : ""}">3</span>Reference documents</h2>
-    <p class="muted small" style="margin-top:0">Optional but powerful: earlier S2T mapping sheets (.csv, .xlsx), Slack channel exports (.json) and notes (.md, .txt).</p>
+    <p class="muted small" style="margin-top:0">Optional but powerful: earlier S2T mapping sheets (.csv, .xlsx), Slack channel exports (.json), notes (.md, .txt) and a glossary of your own word equivalences (.csv with <code>term,equivalent</code> columns, e.g. <code>person,patient</code>).</p>
     ${files.length ? `<table class="grid small"><tbody>${files.map(f => `<tr><td class="mono">${esc(f)}</td><td style="text-align:right">${can("owner") ? `<button class="sm ghost" data-rm="${esc(f)}" aria-label="Remove ${esc(f)}">Remove</button>` : ""}</td></tr>`).join("")}</tbody></table>` : ""}
     ${can("reviewer") ? `<div class="drop" data-side="docs">Drop a document here or <label for="docFile" style="display:inline;color:var(--accent);cursor:pointer;font-size:inherit">browse</label><input type="file" id="docFile" accept=".csv,.xlsx,.json,.md,.txt" class="hide"></div>
     <div class="small" id="docsMsg"></div>` : ""}

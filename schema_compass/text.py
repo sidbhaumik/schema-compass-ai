@@ -95,6 +95,13 @@ def role(name: str | None) -> str | None:
     return None
 
 
+def role_only(name: str | None) -> bool:
+    """True for names made only of role words (ID, CODE, NAME, DESCRIPTION, DATE): such a column
+    describes its own table's entity, so the table name is part of what it means."""
+    tokens = expand(split_identifier(name), synonyms=False)
+    return bool(tokens) and all(t in ROLE_TOKENS for t in tokens)
+
+
 def role_compatibility(a: str | None, b: str | None) -> float:
     if not a or not b:
         return 0.9
@@ -111,18 +118,71 @@ def split_identifier(value: str | None) -> list[str]:
     return [t for t in re.findall(r"[a-z0-9]+", value.lower()) if t]
 
 
-def expand(tokens: list[str], synonyms: bool = True) -> list[str]:
+MAX_GLOSSARY_TERMS = 2000   # equivalences per project; keeps matching fast and glossaries meaningful
+MAX_GLOSSARY_TERM_LENGTH = 100
+
+
+class Glossary:
+    """A project's own word equivalences, e.g. ``person = patient`` or ``visit = encounter``.
+
+    Terms are normalized like identifiers (``concept_id`` and "concept id" are the same term) and
+    may span several words. Matching is additive and works both ways: when a name contains one
+    side of an equivalence, the other side's tokens are appended, so the original words still
+    score. Equivalences are scoped to the project whose documents define them; nothing here is
+    built in.
+
+    Rules are indexed by their first token, so the cost of reading a name depends on the name's
+    length, not on the size of the glossary."""
+
+    def __init__(self, pairs: list[tuple[str, str]] | None = None):
+        self.rules: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
+        self._by_first: dict[str, list[int]] = {}
+        seen = set()
+        for a, b in pairs or []:
+            ta, tb = tuple(expand(split_identifier(a), False)), tuple(expand(split_identifier(b), False))
+            if not ta or not tb or ta == tb:
+                continue
+            for rule in ((ta, tb), (tb, ta)):
+                if rule not in seen:
+                    seen.add(rule)
+                    self._by_first.setdefault(rule[0][0], []).append(len(self.rules))
+                    self.rules.append(rule)
+
+    def __len__(self) -> int:
+        return len(self.rules) // 2
+
+    def __bool__(self) -> bool:
+        return bool(self.rules)
+
+    def extra(self, tokens: list[str]) -> list[str]:
+        """Tokens to append for every glossary term found in ``tokens`` (each rule at most once,
+        in rule order)."""
+        matched: set[int] = set()
+        for i, token in enumerate(tokens):
+            for index in self._by_first.get(token, ()):
+                term = self.rules[index][0]
+                if tuple(tokens[i:i + len(term)]) == term:
+                    matched.add(index)
+        out: list[str] = []
+        for index in sorted(matched):
+            out.extend(self.rules[index][1])
+        return out
+
+
+def expand(tokens: list[str], synonyms: bool = True, glossary: Glossary | None = None) -> list[str]:
     out: list[str] = []
     for token in tokens:
         long = ABBREVIATIONS.get(token)
         out.extend(long.split() if long else [stem(token)])
+    if glossary:
+        out.extend(glossary.extra(out))
     if synonyms:
         out.extend(s for token in list(out) for s in SYNONYMS.get(token, ()))
     return [t for t in out if t not in STOPWORDS]
 
 
-def normalize(value: str | None, synonyms: bool = True) -> str:
-    return " ".join(expand(split_identifier(value), synonyms))
+def normalize(value: str | None, synonyms: bool = True, glossary: Glossary | None = None) -> str:
+    return " ".join(expand(split_identifier(value), synonyms, glossary))
 
 
 def short_name(physical: str) -> str:

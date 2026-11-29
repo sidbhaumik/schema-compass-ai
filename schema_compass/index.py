@@ -9,19 +9,24 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from .catalog import Column, Table
-from .text import normalize
+from .text import Glossary, normalize
 
 
-def label_text(item: Table | Column) -> str:
+def label_text(item: Table | Column, glossary: Glossary | None = None, qualify: bool = False) -> str:
     # Synonym expansion helps short column names but drowns table names that share an
     # entity word ("Customer Orders" vs "Customer Master"), so tables use plain expansion.
+    # A project glossary applies to both: it is the team's own statement of equivalence.
+    # qualify=True reads a generic column name together with its table ("patients id"), for
+    # names such as ID or CODE that appear in many tables and say little on their own.
     synonyms = isinstance(item, Column)
     name = item.short_name if isinstance(item, Table) else item.name
-    return f"{normalize(name, synonyms)} {normalize(item.logical_name, synonyms)}".strip()
+    if qualify and isinstance(item, Column) and item.table is not None:
+        name = f"{item.table.short_name} {name}"
+    return f"{normalize(name, synonyms, glossary)} {normalize(item.logical_name, synonyms, glossary)}".strip()
 
 
-def full_text(item: Table | Column) -> str:
-    return f"{label_text(item)} {normalize(item.description, synonyms=False)}".strip()
+def full_text(item: Table | Column, glossary: Glossary | None = None, qualify: bool = False) -> str:
+    return f"{label_text(item, glossary, qualify)} {normalize(item.description, False, glossary)}".strip()
 
 
 def readable_text(item: Table | Column) -> str:
@@ -79,9 +84,12 @@ class Embedder:
 class SimilarityModel:
     """Fits shared vocabularies on both catalogs so scores are comparable across them."""
 
-    def __init__(self, corpus: list[Table | Column], embedder: Embedder | None = None):
-        labels = [label_text(i) for i in corpus] or ["empty"]
-        fulls = [full_text(i) for i in corpus] or ["empty"]
+    def __init__(self, corpus: list[Table | Column], embedder: Embedder | None = None,
+                 glossary: Glossary | None = None, qualify: list[Column] | None = None):
+        self.glossary = glossary or None
+        self._qualify = {id(c) for c in qualify or []}
+        labels = [label_text(i, self.glossary, id(i) in self._qualify) for i in corpus] or ["empty"]
+        fulls = [full_text(i, self.glossary, id(i) in self._qualify) for i in corpus] or ["empty"]
         self.label_chars = TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4),
                                            sublinear_tf=True).fit(labels)
         self.label_words = TfidfVectorizer(token_pattern=r"(?u)\b\w+\b", sublinear_tf=True).fit(labels)
@@ -90,8 +98,8 @@ class SimilarityModel:
         self.embedder = embedder
 
     def encode(self, items: list[Table | Column]) -> dict:
-        labels = [label_text(i) for i in items]
-        fulls = [full_text(i) for i in items]
+        labels = [label_text(i, self.glossary, id(i) in self._qualify) for i in items]
+        fulls = [full_text(i, self.glossary, id(i) in self._qualify) for i in items]
         encoded = dict(chars=self.label_chars.transform(labels),
                        words=self.label_words.transform(labels),
                        full=self.full_words.transform(fulls), dense=None)
