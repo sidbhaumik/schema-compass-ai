@@ -1,0 +1,39 @@
+# Command line and API
+
+## Command line
+
+The CLI reads [`schema-compass.toml`](../schema-compass.toml), which points at the retail sample by default. Edit it to use your own CSV files, a Snowflake export table (`type = "snowflake"`, `connection`, `table`) or Unity Catalog (`type = "databricks"`, `profile`, `catalogs`, `warehouse_id`). Install the connector extras first with `pip install -r requirements-connectors.txt`.
+
+```bash
+python -m schema_compass.cli match orders                       # best source table
+python -m schema_compass.cli match orders order_total_amount    # best source column
+python -m schema_compass.cli map shipments --output s2t.csv     # draft S2T sheet for a whole table
+python -m schema_compass.cli evaluate --gold your_labels.csv    # accuracy against your labeled fields
+python -m schema_compass.cli export-approved approved.csv       # approved decisions as an S2T sheet
+python -m schema_compass.cli harvest-databricks --profile my-profile --catalog my_catalog target.csv
+python -m schema_compass.cli serve                              # the web app (see configuration.md)
+```
+
+Add `--rerank` to `match` or `map` for AI review.
+
+## REST API
+
+The web app's API is scoped to projects. Interactive docs are at **http://127.0.0.1:8000/docs** while the server runs.
+
+**Every POST and DELETE request must send the header `X-Schema-Compass: 1`.** This is CSRF protection. Behind a sign-in proxy, requests also carry the user's identity; see [deploy.md](deploy.md).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` / `POST` | `/api/projects` | List or create projects |
+| `GET` / `DELETE` | `/api/projects/{id}` | Project details and stats, or delete (owners) |
+| `POST` | `/api/projects/{id}/metadata/{source\|target}` | Upload metadata (multipart `file`, optional `platform`) and get a quality report |
+| `GET` / `POST` / `DELETE` | `/api/projects/{id}/knowledge` | Search, add or remove reference documents, including glossaries |
+| `GET` | `/api/projects/{id}/suggest?q=&table=` | Typeahead for target tables and columns |
+| `POST` | `/api/projects/{id}/match` | `{"table": ..., "column": ..., "rerank": false}` returns the decision, advice, trace, candidates and evidence |
+| `POST` | `/api/projects/{id}/map-table` | Map every column of a table (also `GET .../map-table.csv?table=`) |
+| `POST` | `/api/projects/{id}/bulk` | Upload a list of target fields; returns rows and an export link |
+| `POST` / `GET` | `/api/projects/{id}/feedback` | Record or list decisions (also `GET .../approved.csv`) |
+| `POST` | `/api/projects/{id}/members`, `/api/projects/{id}/visibility` | Manage sharing (owners, `proxy` mode) |
+| `GET` | `/api/projects/{id}/audit` | Activity log (owners) |
+| `GET` / `POST` | `/api/samples`, `/api/samples/{id}/projects`, `/api/samples/{id}.zip` | List samples, create a project from one, or download its files |
+| `GET` | `/healthz`, `/api/config` | Health check; version, sign-in mode, AI review and embedding status, and the signed-in user |
