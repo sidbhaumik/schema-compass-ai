@@ -348,17 +348,17 @@ flowchart LR
 
 **Independent benchmark (the honest number).** The samples below were written for this project, so they flatter the matcher. [`benchmarks/`](benchmarks/) scores it against a real migration mapped by outside experts: Synthea's 18 patient-data tables onto 16 tables of the OMOP Common Data Model, using the OHDSI community's published field-level mappings (227 fields; source metadata has names and types but no descriptions). The tables are split into a development half, used while improving the matcher, and a held-out half that is only scored. Held-out results:
 
-| Measure | Name similarity (baseline) | Schema Compass before | Schema Compass now | Now + 12-line glossary |
-| --- | ---: | ---: | ---: | ---: |
-| Source column ranked first | 2% | 12% | 31% | 83% |
-| Right column in the top 5 | 2% | 33% | 62% | 86% |
-| Fields with no source correctly left unmatched | 4% | 96% | 98% | 73% |
-| Fields with no source scored 60+ (confidently wrong) | 20% | 2% | 2% | 2% |
-| Calibration error (lower is better) | 59 pts | 21 pts | 8 pts | 40 pts |
+| Measure | Name similarity (baseline) | Schema Compass before | Schema Compass now | Now + glossary | Now + glossary + embeddings |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source column ranked first | 2% | 12% | 31% | 60% | 73% |
+| Right column in the top 5 | 2% | 33% | 62% | 65% | 85% |
+| Fields with no source correctly left unmatched | 4% | 96% | 98% | 80% | 93% |
+| Fields with no source scored 60+ (confidently wrong) | 20% | 2% | 2% | 2% | 2% |
+| Calibration error (lower is better) | 59 pts | 21 pts | 8 pts | 24 pts | 40 pts |
 
-With metadata alone, the right column is now in the top 5 for about 60% of unseen fields. A short [project glossary](#4-add-reference-documents-optional-recommended) of vocabulary differences (*person* = *patient*, *visit* = *encounter*, *end* = *stop*) lifts the top suggestion to 83%. Two things got worse:
+With metadata alone, the right column is now in the top 5 for about 60% of unseen fields. A 10-line [project glossary](#4-add-reference-documents-optional-recommended) of vocabulary differences (*person* = *patient*, *visit* = *encounter*, *end* = *stop*), written only from development-table misses, lifts the top suggestion to 60%, or 73% with embeddings. Two things got worse:
 - With the glossary, scores are too cautious: many right answers score under 40.
-- With the glossary, it's worse at leaving fields with no source unmatched: 73%, down from 98%.
+- With the glossary, it's worse at leaving fields with no source unmatched: 80%, down from 98%.
 
 [`benchmarks/README.md`](benchmarks/README.md) has the full results, the misses that remain, and what changed. CI fails if a change drops these numbers.
 

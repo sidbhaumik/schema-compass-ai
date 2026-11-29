@@ -82,7 +82,7 @@
             }
           }
         },
-        "ms_per_lookup": 2.0,
+        "ms_per_lookup": 1.9,
         "calibration": [
           {
             "band": "40-60",
@@ -258,9 +258,9 @@
         },
         "column_mrr": 0.735,
         "no_source_left_unmatched": {
-          "n": 50,
+          "n": 49,
           "of": 60,
-          "rate": 0.833
+          "rate": 0.817
         },
         "no_source_confidently_wrong": {
           "n": 2,
@@ -310,7 +310,7 @@
             }
           }
         },
-        "ms_per_lookup": 4.1,
+        "ms_per_lookup": 3.9,
         "calibration": [
           {
             "band": "0-40",
@@ -320,15 +320,15 @@
           },
           {
             "band": "40-60",
-            "fields": 13,
-            "mean_confidence": 45.9,
-            "actual_accuracy": 84.6
+            "fields": 12,
+            "mean_confidence": 44.7,
+            "actual_accuracy": 83.3
           },
           {
             "band": "60-80",
-            "fields": 5,
-            "mean_confidence": 67.1,
-            "actual_accuracy": 80.0
+            "fields": 6,
+            "mean_confidence": 65.9,
+            "actual_accuracy": 83.3
           },
           {
             "band": "80-100",
@@ -339,9 +339,9 @@
         ],
         "expected_calibration_error": 29.7,
         "correct_decisions": {
-          "n": 70,
+          "n": 69,
           "of": 120,
-          "rate": 0.583
+          "rate": 0.575
         }
       }
     },
@@ -538,7 +538,7 @@
             }
           }
         },
-        "ms_per_lookup": 4.3,
+        "ms_per_lookup": 4.1,
         "calibration": [
           {
             "band": "0-40",
@@ -768,7 +768,7 @@
             }
           }
         },
-        "ms_per_lookup": 4.0,
+        "ms_per_lookup": 3.9,
         "calibration": [
           {
             "band": "0-40",
@@ -801,35 +801,35 @@
       "system": "Schema Compass + documents",
       "summary": {
         "table_top1": {
-          "n": 7,
+          "n": 5,
           "of": 8,
-          "rate": 0.875
+          "rate": 0.625
         },
         "column_top1": {
-          "n": 43,
+          "n": 31,
           "of": 52,
-          "rate": 0.827
+          "rate": 0.596
         },
         "column_top1_confident": {
-          "n": 25,
+          "n": 17,
           "of": 52,
-          "rate": 0.481
+          "rate": 0.327
         },
         "column_recall_at_3": {
-          "n": 45,
+          "n": 34,
           "of": 52,
-          "rate": 0.865
+          "rate": 0.654
         },
         "column_recall_at_5": {
-          "n": 45,
+          "n": 34,
           "of": 52,
-          "rate": 0.865
+          "rate": 0.654
         },
-        "column_mrr": 0.855,
+        "column_mrr": 0.659,
         "no_source_left_unmatched": {
-          "n": 32,
+          "n": 35,
           "of": 44,
-          "rate": 0.727
+          "rate": 0.795
         },
         "no_source_confidently_wrong": {
           "n": 1,
@@ -837,80 +837,80 @@
           "rate": 0.023
         },
         "generated_key_left_unmatched": {
-          "n": 3,
+          "n": 4,
           "of": 5,
-          "rate": 0.6
+          "rate": 0.8
         },
         "by_category": {
           "direct": {
             "top1": {
-              "n": 21,
+              "n": 17,
               "of": 24,
-              "rate": 0.875
+              "rate": 0.708
             },
             "recall_at_3": {
-              "n": 22,
+              "n": 19,
               "of": 24,
-              "rate": 0.917
+              "rate": 0.792
             }
           },
           "transformed": {
             "top1": {
-              "n": 15,
+              "n": 9,
               "of": 20,
-              "rate": 0.75
+              "rate": 0.45
             },
             "recall_at_3": {
-              "n": 16,
+              "n": 10,
               "of": 20,
-              "rate": 0.8
+              "rate": 0.5
             }
           },
           "vocabulary_lookup": {
             "top1": {
-              "n": 7,
+              "n": 5,
               "of": 8,
-              "rate": 0.875
+              "rate": 0.625
             },
             "recall_at_3": {
-              "n": 7,
+              "n": 5,
               "of": 8,
-              "rate": 0.875
+              "rate": 0.625
             }
           }
         },
-        "ms_per_lookup": 4.1,
+        "ms_per_lookup": 3.9,
         "calibration": [
           {
             "band": "0-40",
-            "fields": 23,
-            "mean_confidence": 33.5,
-            "actual_accuracy": 78.3
+            "fields": 31,
+            "mean_confidence": 27.7,
+            "actual_accuracy": 45.2
           },
           {
             "band": "40-60",
-            "fields": 15,
-            "mean_confidence": 50.1,
-            "actual_accuracy": 86.7
+            "fields": 8,
+            "mean_confidence": 46.8,
+            "actual_accuracy": 75.0
           },
           {
             "band": "60-80",
             "fields": 10,
-            "mean_confidence": 67.7,
+            "mean_confidence": 67.3,
             "actual_accuracy": 100.0
           },
           {
             "band": "80-100",
-            "fields": 4,
-            "mean_confidence": 90.7,
-            "actual_accuracy": 50.0
+            "fields": 3,
+            "mean_confidence": 89.2,
+            "actual_accuracy": 33.3
           }
         ],
-        "expected_calibration_error": 39.7,
+        "expected_calibration_error": 24.2,
         "correct_decisions": {
-          "n": 57,
+          "n": 52,
           "of": 96,
-          "rate": 0.594
+          "rate": 0.542
         }
       }
     },
@@ -996,7 +996,7 @@
             }
           }
         },
-        "ms_per_lookup": 6.4,
+        "ms_per_lookup": 6.3,
         "calibration": [
           {
             "band": "0-40",
@@ -1029,31 +1029,31 @@
       "system": "Schema Compass + embeddings + documents",
       "summary": {
         "table_top1": {
-          "n": 7,
+          "n": 6,
           "of": 8,
-          "rate": 0.875
+          "rate": 0.75
         },
         "column_top1": {
+          "n": 38,
+          "of": 52,
+          "rate": 0.731
+        },
+        "column_top1_confident": {
+          "n": 14,
+          "of": 52,
+          "rate": 0.269
+        },
+        "column_recall_at_3": {
+          "n": 41,
+          "of": 52,
+          "rate": 0.788
+        },
+        "column_recall_at_5": {
           "n": 44,
           "of": 52,
           "rate": 0.846
         },
-        "column_top1_confident": {
-          "n": 22,
-          "of": 52,
-          "rate": 0.423
-        },
-        "column_recall_at_3": {
-          "n": 45,
-          "of": 52,
-          "rate": 0.865
-        },
-        "column_recall_at_5": {
-          "n": 45,
-          "of": 52,
-          "rate": 0.865
-        },
-        "column_mrr": 0.865,
+        "column_mrr": 0.779,
         "no_source_left_unmatched": {
           "n": 41,
           "of": 44,
@@ -1065,28 +1065,28 @@
           "rate": 0.023
         },
         "generated_key_left_unmatched": {
-          "n": 3,
+          "n": 4,
           "of": 5,
-          "rate": 0.6
+          "rate": 0.8
         },
         "by_category": {
           "direct": {
             "top1": {
-              "n": 21,
+              "n": 19,
               "of": 24,
-              "rate": 0.875
+              "rate": 0.792
             },
             "recall_at_3": {
-              "n": 22,
+              "n": 20,
               "of": 24,
-              "rate": 0.917
+              "rate": 0.833
             }
           },
           "transformed": {
             "top1": {
-              "n": 16,
+              "n": 14,
               "of": 20,
-              "rate": 0.8
+              "rate": 0.7
             },
             "recall_at_3": {
               "n": 16,
@@ -1096,43 +1096,43 @@
           },
           "vocabulary_lookup": {
             "top1": {
-              "n": 7,
+              "n": 5,
               "of": 8,
-              "rate": 0.875
+              "rate": 0.625
             },
             "recall_at_3": {
-              "n": 7,
+              "n": 5,
               "of": 8,
-              "rate": 0.875
+              "rate": 0.625
             }
           }
         },
-        "ms_per_lookup": 4.3,
+        "ms_per_lookup": 4.2,
         "calibration": [
           {
             "band": "0-40",
-            "fields": 28,
-            "mean_confidence": 29.3,
-            "actual_accuracy": 78.6
+            "fields": 36,
+            "mean_confidence": 24.6,
+            "actual_accuracy": 66.7
           },
           {
             "band": "40-60",
-            "fields": 18,
-            "mean_confidence": 49.1,
+            "fields": 11,
+            "mean_confidence": 52.2,
             "actual_accuracy": 100.0
           },
           {
             "band": "60-80",
-            "fields": 6,
-            "mean_confidence": 72.4,
-            "actual_accuracy": 66.7
+            "fields": 5,
+            "mean_confidence": 71.5,
+            "actual_accuracy": 60.0
           }
         ],
-        "expected_calibration_error": 44.8,
+        "expected_calibration_error": 40.4,
         "correct_decisions": {
-          "n": 63,
+          "n": 55,
           "of": 96,
-          "rate": 0.656
+          "rate": 0.573
         }
       }
     }
@@ -1331,7 +1331,7 @@
             }
           }
         },
-        "ms_per_lookup": 4.2,
+        "ms_per_lookup": 4.3,
         "calibration": [
           {
             "band": "0-40",
@@ -1370,35 +1370,35 @@
       "system": "Schema Compass + documents",
       "summary": {
         "table_top1": {
-          "n": 13,
+          "n": 11,
           "of": 16,
-          "rate": 0.812
+          "rate": 0.688
         },
         "column_top1": {
-          "n": 84,
+          "n": 72,
           "of": 112,
-          "rate": 0.75
+          "rate": 0.643
         },
         "column_top1_confident": {
-          "n": 45,
+          "n": 37,
           "of": 112,
-          "rate": 0.402
+          "rate": 0.33
         },
         "column_recall_at_3": {
-          "n": 92,
+          "n": 81,
           "of": 112,
-          "rate": 0.821
+          "rate": 0.723
         },
         "column_recall_at_5": {
-          "n": 92,
+          "n": 81,
           "of": 112,
-          "rate": 0.821
+          "rate": 0.723
         },
-        "column_mrr": 0.791,
+        "column_mrr": 0.7,
         "no_source_left_unmatched": {
-          "n": 82,
+          "n": 84,
           "of": 104,
-          "rate": 0.788
+          "rate": 0.808
         },
         "no_source_confidently_wrong": {
           "n": 3,
@@ -1406,80 +1406,80 @@
           "rate": 0.029
         },
         "generated_key_left_unmatched": {
-          "n": 8,
+          "n": 9,
           "of": 11,
-          "rate": 0.727
+          "rate": 0.818
         },
         "by_category": {
           "direct": {
             "top1": {
-              "n": 35,
+              "n": 31,
               "of": 48,
-              "rate": 0.729
+              "rate": 0.646
             },
             "recall_at_3": {
-              "n": 39,
+              "n": 36,
               "of": 48,
-              "rate": 0.812
+              "rate": 0.75
             }
           },
           "transformed": {
             "top1": {
-              "n": 32,
+              "n": 26,
               "of": 43,
-              "rate": 0.744
+              "rate": 0.605
             },
             "recall_at_3": {
-              "n": 36,
+              "n": 30,
               "of": 43,
-              "rate": 0.837
+              "rate": 0.698
             }
           },
           "vocabulary_lookup": {
             "top1": {
-              "n": 17,
+              "n": 15,
               "of": 21,
-              "rate": 0.81
+              "rate": 0.714
             },
             "recall_at_3": {
-              "n": 17,
+              "n": 15,
               "of": 21,
-              "rate": 0.81
+              "rate": 0.714
             }
           }
         },
-        "ms_per_lookup": 4.1,
+        "ms_per_lookup": 3.9,
         "calibration": [
           {
             "band": "0-40",
-            "fields": 60,
-            "mean_confidence": 28.9,
-            "actual_accuracy": 65.0
+            "fields": 68,
+            "mean_confidence": 26.8,
+            "actual_accuracy": 51.5
           },
           {
             "band": "40-60",
-            "fields": 28,
-            "mean_confidence": 48.1,
-            "actual_accuracy": 85.7
+            "fields": 20,
+            "mean_confidence": 45.6,
+            "actual_accuracy": 80.0
           },
           {
             "band": "60-80",
-            "fields": 15,
-            "mean_confidence": 67.5,
-            "actual_accuracy": 93.3
+            "fields": 16,
+            "mean_confidence": 66.8,
+            "actual_accuracy": 93.8
           },
           {
             "band": "80-100",
-            "fields": 9,
-            "mean_confidence": 87.2,
-            "actual_accuracy": 77.8
+            "fields": 8,
+            "mean_confidence": 86.2,
+            "actual_accuracy": 75.0
           }
         ],
-        "expected_calibration_error": 33.0,
+        "expected_calibration_error": 25.8,
         "correct_decisions": {
-          "n": 127,
+          "n": 121,
           "of": 216,
-          "rate": 0.588
+          "rate": 0.56
         }
       }
     },
@@ -1598,31 +1598,31 @@
       "system": "Schema Compass + embeddings + documents",
       "summary": {
         "table_top1": {
-          "n": 13,
+          "n": 12,
           "of": 16,
-          "rate": 0.812
+          "rate": 0.75
         },
         "column_top1": {
-          "n": 87,
+          "n": 81,
           "of": 112,
-          "rate": 0.777
+          "rate": 0.723
         },
         "column_top1_confident": {
-          "n": 37,
+          "n": 29,
           "of": 112,
-          "rate": 0.33
+          "rate": 0.259
         },
         "column_recall_at_3": {
+          "n": 88,
+          "of": 112,
+          "rate": 0.786
+        },
+        "column_recall_at_5": {
           "n": 92,
           "of": 112,
           "rate": 0.821
         },
-        "column_recall_at_5": {
-          "n": 93,
-          "of": 112,
-          "rate": 0.83
-        },
-        "column_mrr": 0.806,
+        "column_mrr": 0.766,
         "no_source_left_unmatched": {
           "n": 94,
           "of": 104,
@@ -1634,28 +1634,28 @@
           "rate": 0.029
         },
         "generated_key_left_unmatched": {
-          "n": 8,
+          "n": 9,
           "of": 11,
-          "rate": 0.727
+          "rate": 0.818
         },
         "by_category": {
           "direct": {
             "top1": {
-              "n": 35,
+              "n": 33,
               "of": 48,
-              "rate": 0.729
+              "rate": 0.688
             },
             "recall_at_3": {
-              "n": 39,
+              "n": 37,
               "of": 48,
-              "rate": 0.812
+              "rate": 0.771
             }
           },
           "transformed": {
             "top1": {
-              "n": 35,
+              "n": 33,
               "of": 43,
-              "rate": 0.814
+              "rate": 0.767
             },
             "recall_at_3": {
               "n": 36,
@@ -1665,36 +1665,36 @@
           },
           "vocabulary_lookup": {
             "top1": {
-              "n": 17,
+              "n": 15,
               "of": 21,
-              "rate": 0.81
+              "rate": 0.714
             },
             "recall_at_3": {
-              "n": 17,
+              "n": 15,
               "of": 21,
-              "rate": 0.81
+              "rate": 0.714
             }
           }
         },
-        "ms_per_lookup": 4.3,
+        "ms_per_lookup": 4.1,
         "calibration": [
           {
             "band": "0-40",
-            "fields": 71,
-            "mean_confidence": 26.4,
-            "actual_accuracy": 70.4
+            "fields": 79,
+            "mean_confidence": 24.5,
+            "actual_accuracy": 65.8
           },
           {
             "band": "40-60",
-            "fields": 28,
-            "mean_confidence": 48.3,
-            "actual_accuracy": 92.9
+            "fields": 21,
+            "mean_confidence": 49.7,
+            "actual_accuracy": 90.5
           },
           {
             "band": "60-80",
-            "fields": 12,
-            "mean_confidence": 72.2,
-            "actual_accuracy": 83.3
+            "fields": 11,
+            "mean_confidence": 71.8,
+            "actual_accuracy": 81.8
           },
           {
             "band": "80-100",
@@ -1703,11 +1703,11 @@
             "actual_accuracy": 100.0
           }
         ],
-        "expected_calibration_error": 40.4,
+        "expected_calibration_error": 37.9,
         "correct_decisions": {
-          "n": 131,
+          "n": 123,
           "of": 216,
-          "rate": 0.606
+          "rate": 0.569
         }
       }
     }

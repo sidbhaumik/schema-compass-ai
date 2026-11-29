@@ -21,7 +21,7 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from .catalog import Column, Table
-from .text import Glossary, normalize, short_name
+from .text import MAX_GLOSSARY_TERM_LENGTH, MAX_GLOSSARY_TERMS, Glossary, normalize, short_name
 
 S2T_ALIASES = {
     "target_table": ("target_table", "tgt_table", "target table", "target_table_name"),
@@ -145,6 +145,12 @@ class KnowledgeBase:
             equivalents = [e.strip() for e in lowered.get("equivalent", "").split("|") if e.strip()]
             if not term or not equivalents:
                 continue
+            if any(len(t) > MAX_GLOSSARY_TERM_LENGTH for t in [term, *equivalents]):
+                raise ValueError(f"Glossary row {number} has a term longer than {MAX_GLOSSARY_TERM_LENGTH} characters.")
+            if len(self.terms) + len(equivalents) > MAX_GLOSSARY_TERMS:
+                raise ValueError(f"Glossaries are limited to {MAX_GLOSSARY_TERMS:,} equivalences per project. "
+                                 "Keep the terms that differ between the two systems; the matcher already "
+                                 "expands common abbreviations.")
             notes = lowered.get("notes", "")
             self.terms += [(term, e) for e in equivalents]
             self.chunks.append(Chunk(id=f"{source}#{number}", kind="glossary", source=source,

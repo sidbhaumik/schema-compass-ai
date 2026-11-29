@@ -8,6 +8,10 @@
 - CI now fails if a change drops these results.
 
 ### Matching
+- **The matched table counts.** Columns from source tables that score well below the best-matched table are scaled down, so look-alike names elsewhere in the source no longer outrank the matched table's own columns.
+- **Generic column names** such as `ID` or `CODE`, when shared by several tables, are compared together with their table name.
+- **Project glossaries.** Upload a CSV with `term,equivalent` columns to teach the matcher your own vocabulary (e.g. `person,patient`). It applies to that project only. Up to 2,000 equivalences, looked up by first word so matching stays fast.
+- Benchmark: split into development and held-out tables. On held-out tables the right column is ranked first for 31% of fields with metadata alone (up from 12%), 60% with a 10-line glossary, and 73% with glossary and embeddings. With the glossary, confidence is too cautious and fewer no-source fields are left unmatched (80%). A first version reported 83%, but two glossary entries had leaked held-out answers and were removed.
 - Turning on embeddings no longer lowers accuracy on the bundled samples. The dense signal now embeds only business names and descriptions, gets a 20% share instead of 45%, and ignores cosines at or below 0.30 (`Weights.dense_floor` / `dense_ceiling`). Embeddings-on is now at least as accurate as keyword-only on all four samples and fixes the clinic `SCHEDULED_AT` false abstention. A new test checks this when `sentence-transformers` is installed.
 
 ### Build

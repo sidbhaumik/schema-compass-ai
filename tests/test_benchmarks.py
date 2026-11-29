@@ -81,10 +81,19 @@ class BenchmarkDataTests(unittest.TestCase):
         self.assertGreaterEqual(plain["column_top1"]["rate"], 0.30)
         self.assertGreaterEqual(plain["column_recall_at_5"]["rate"], 0.61)
         glossary = evaluate(SchemaCompassSystem(self.source, self.target, documents=DOCUMENTS), held_out)["summary"]
-        self.assertGreaterEqual(glossary["column_top1"]["rate"], 0.82)
-        self.assertGreaterEqual(glossary["column_recall_at_5"]["rate"], 0.85)
-        self.assertGreaterEqual(glossary["no_source_left_unmatched"]["rate"], 0.72)
+        self.assertGreaterEqual(glossary["column_top1"]["rate"], 0.59)
+        self.assertGreaterEqual(glossary["column_recall_at_5"]["rate"], 0.64)
+        self.assertGreaterEqual(glossary["no_source_left_unmatched"]["rate"], 0.79)
         self.assertLessEqual(glossary["no_source_confidently_wrong"]["rate"], 0.05)
+
+    def test_benchmark_glossary_has_no_held_out_answers(self):
+        """A held-out score is only honest if the glossary was written without held-out answers.
+        These entries map held-out tables (care_site -> organizations, drug_exposure ->
+        medications) and were removed for that reason; see benchmarks/README.md. New entries must
+        be justified by development-table misses only, which a reviewer has to check by hand."""
+        text = "\n" + (DOCUMENTS / "omop_synthea_glossary.csv").read_text(encoding="utf-8").lower()
+        for leaked in ("\ncare_site,organization", "\ndrug,medication"):
+            self.assertNotIn(leaked, text)
 
 
 if __name__ == "__main__":

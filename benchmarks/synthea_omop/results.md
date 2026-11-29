@@ -8,9 +8,9 @@
 | Right column in the top 3 | 18% (11/60) | 62% (37/60) | 78% (47/60) | 67% (40/60) | 78% (47/60) |
 | Right column in the top 5 | 20% (12/60) | 63% (38/60) | 78% (47/60) | 70% (42/60) | 80% (48/60) |
 | Mean reciprocal rank | 0.15 | 0.55 | 0.73 | 0.59 | 0.76 |
-| Fields with no source left unmatched | 0% (0/60) | 83% (50/60) | 83% (50/60) | 92% (55/60) | 88% (53/60) |
+| Fields with no source left unmatched | 0% (0/60) | 83% (50/60) | 82% (49/60) | 92% (55/60) | 88% (53/60) |
 | Fields with no source scored 60+ (confidently wrong) | 30% (18/60) | 3% (2/60) | 3% (2/60) | 3% (2/60) | 3% (2/60) |
-| Correct decisions overall | 6% (7/120) | 49% (59/120) | 58% (70/120) | 52% (62/120) | 57% (68/120) |
+| Correct decisions overall | 6% (7/120) | 49% (59/120) | 57% (69/120) | 52% (62/120) | 57% (68/120) |
 | Calibration error (lower is better) | 47.3 pts | 24.5 pts | 29.7 pts | 29.0 pts | 37.7 pts |
 | Time per lookup | 2 ms | 4 ms | 4 ms | 6 ms | 4 ms |
 
@@ -54,8 +54,8 @@
 | Confidence band | Fields | Average confidence | Actually correct |
 | --- | ---: | ---: | ---: |
 | 0-40 | 37 | 26% | 57% |
-| 40-60 | 13 | 46% | 85% |
-| 60-80 | 5 | 67% | 80% |
+| 40-60 | 12 | 45% | 83% |
+| 60-80 | 6 | 66% | 83% |
 | 80-100 | 5 | 84% | 100% |
 
 ## Schema Compass + embeddings
@@ -91,16 +91,16 @@
 
 | Measure | Name similarity (baseline) | Schema Compass | Schema Compass + documents | Schema Compass + embeddings | Schema Compass + embeddings + documents |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Source table ranked first | 38% (3/8) | 62% (5/8) | 88% (7/8) | 62% (5/8) | 88% (7/8) |
-| Source column ranked first | 2% (1/52) | 31% (16/52) | 83% (43/52) | 33% (17/52) | 85% (44/52) |
-| ... and confident enough to recommend (40+) | 2% (1/52) | 8% (4/52) | 48% (25/52) | 8% (4/52) | 42% (22/52) |
-| Right column in the top 3 | 2% (1/52) | 56% (29/52) | 86% (45/52) | 60% (31/52) | 86% (45/52) |
-| Right column in the top 5 | 2% (1/52) | 62% (32/52) | 86% (45/52) | 64% (33/52) | 86% (45/52) |
-| Mean reciprocal rank | 0.03 | 0.44 | 0.85 | 0.46 | 0.86 |
-| Fields with no source left unmatched | 4% (2/44) | 98% (43/44) | 73% (32/44) | 98% (43/44) | 93% (41/44) |
+| Source table ranked first | 38% (3/8) | 62% (5/8) | 62% (5/8) | 62% (5/8) | 75% (6/8) |
+| Source column ranked first | 2% (1/52) | 31% (16/52) | 60% (31/52) | 33% (17/52) | 73% (38/52) |
+| ... and confident enough to recommend (40+) | 2% (1/52) | 8% (4/52) | 33% (17/52) | 8% (4/52) | 27% (14/52) |
+| Right column in the top 3 | 2% (1/52) | 56% (29/52) | 65% (34/52) | 60% (31/52) | 79% (41/52) |
+| Right column in the top 5 | 2% (1/52) | 62% (32/52) | 65% (34/52) | 64% (33/52) | 85% (44/52) |
+| Mean reciprocal rank | 0.03 | 0.44 | 0.66 | 0.46 | 0.78 |
+| Fields with no source left unmatched | 4% (2/44) | 98% (43/44) | 80% (35/44) | 98% (43/44) | 93% (41/44) |
 | Fields with no source scored 60+ (confidently wrong) | 20% (9/44) | 2% (1/44) | 2% (1/44) | 2% (1/44) | 2% (1/44) |
-| Correct decisions overall | 3% (3/96) | 49% (47/96) | 59% (57/96) | 49% (47/96) | 66% (63/96) |
-| Calibration error (lower is better) | 59.2 pts | 7.6 pts | 39.7 pts | 13.6 pts | 44.8 pts |
+| Correct decisions overall | 3% (3/96) | 49% (47/96) | 54% (52/96) | 49% (47/96) | 57% (55/96) |
+| Calibration error (lower is better) | 59.2 pts | 7.6 pts | 24.2 pts | 13.6 pts | 40.4 pts |
 | Time per lookup | 2 ms | 4 ms | 4 ms | 6 ms | 4 ms |
 
 ## Name similarity (baseline)
@@ -135,16 +135,16 @@
 
 | Mapping type | Ranked first | In top 3 |
 | --- | ---: | ---: |
-| direct | 88% (21/24) | 92% (22/24) |
-| transformed | 75% (15/20) | 80% (16/20) |
-| vocabulary lookup | 88% (7/8) | 88% (7/8) |
+| direct | 71% (17/24) | 79% (19/24) |
+| transformed | 45% (9/20) | 50% (10/20) |
+| vocabulary lookup | 62% (5/8) | 62% (5/8) |
 
 | Confidence band | Fields | Average confidence | Actually correct |
 | --- | ---: | ---: | ---: |
-| 0-40 | 23 | 34% | 78% |
-| 40-60 | 15 | 50% | 87% |
-| 60-80 | 10 | 68% | 100% |
-| 80-100 | 4 | 91% | 50% |
+| 0-40 | 31 | 28% | 45% |
+| 40-60 | 8 | 47% | 75% |
+| 60-80 | 10 | 67% | 100% |
+| 80-100 | 3 | 89% | 33% |
 
 ## Schema Compass + embeddings
 
@@ -164,30 +164,30 @@
 
 | Mapping type | Ranked first | In top 3 |
 | --- | ---: | ---: |
-| direct | 88% (21/24) | 92% (22/24) |
-| transformed | 80% (16/20) | 80% (16/20) |
-| vocabulary lookup | 88% (7/8) | 88% (7/8) |
+| direct | 79% (19/24) | 83% (20/24) |
+| transformed | 70% (14/20) | 80% (16/20) |
+| vocabulary lookup | 62% (5/8) | 62% (5/8) |
 
 | Confidence band | Fields | Average confidence | Actually correct |
 | --- | ---: | ---: | ---: |
-| 0-40 | 28 | 29% | 79% |
-| 40-60 | 18 | 49% | 100% |
-| 60-80 | 6 | 72% | 67% |
+| 0-40 | 36 | 25% | 67% |
+| 40-60 | 11 | 52% | 100% |
+| 60-80 | 5 | 72% | 60% |
 
 # Benchmark results: synthea_omop
 
 | Measure | Name similarity (baseline) | Schema Compass | Schema Compass + documents | Schema Compass + embeddings | Schema Compass + embeddings + documents |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Source table ranked first | 38% (6/16) | 62% (10/16) | 81% (13/16) | 69% (11/16) | 81% (13/16) |
-| Source column ranked first | 7% (8/112) | 39% (44/112) | 75% (84/112) | 42% (47/112) | 78% (87/112) |
-| ... and confident enough to recommend (40+) | 7% (8/112) | 12% (13/112) | 40% (45/112) | 10% (11/112) | 33% (37/112) |
-| Right column in the top 3 | 11% (12/112) | 59% (66/112) | 82% (92/112) | 63% (71/112) | 82% (92/112) |
-| Right column in the top 5 | 12% (13/112) | 62% (70/112) | 82% (92/112) | 67% (75/112) | 83% (93/112) |
-| Mean reciprocal rank | 0.09 | 0.50 | 0.79 | 0.53 | 0.81 |
-| Fields with no source left unmatched | 2% (2/104) | 89% (93/104) | 79% (82/104) | 94% (98/104) | 90% (94/104) |
+| Source table ranked first | 38% (6/16) | 62% (10/16) | 69% (11/16) | 69% (11/16) | 75% (12/16) |
+| Source column ranked first | 7% (8/112) | 39% (44/112) | 64% (72/112) | 42% (47/112) | 72% (81/112) |
+| ... and confident enough to recommend (40+) | 7% (8/112) | 12% (13/112) | 33% (37/112) | 10% (11/112) | 26% (29/112) |
+| Right column in the top 3 | 11% (12/112) | 59% (66/112) | 72% (81/112) | 63% (71/112) | 79% (88/112) |
+| Right column in the top 5 | 12% (13/112) | 62% (70/112) | 72% (81/112) | 67% (75/112) | 82% (92/112) |
+| Mean reciprocal rank | 0.09 | 0.50 | 0.70 | 0.53 | 0.77 |
+| Fields with no source left unmatched | 2% (2/104) | 89% (93/104) | 81% (84/104) | 94% (98/104) | 90% (94/104) |
 | Fields with no source scored 60+ (confidently wrong) | 26% (27/104) | 3% (3/104) | 3% (3/104) | 3% (3/104) | 3% (3/104) |
-| Correct decisions overall | 5% (10/216) | 49% (106/216) | 59% (127/216) | 50% (109/216) | 61% (131/216) |
-| Calibration error (lower is better) | 52.9 pts | 16.4 pts | 33.0 pts | 20.8 pts | 40.4 pts |
+| Correct decisions overall | 5% (10/216) | 49% (106/216) | 56% (121/216) | 50% (109/216) | 57% (123/216) |
+| Calibration error (lower is better) | 52.9 pts | 16.4 pts | 25.8 pts | 20.8 pts | 37.9 pts |
 | Time per lookup | 2 ms | 4 ms | 4 ms | 4 ms | 4 ms |
 
 ## Name similarity (baseline)
@@ -223,16 +223,16 @@
 
 | Mapping type | Ranked first | In top 3 |
 | --- | ---: | ---: |
-| direct | 73% (35/48) | 81% (39/48) |
-| transformed | 74% (32/43) | 84% (36/43) |
-| vocabulary lookup | 81% (17/21) | 81% (17/21) |
+| direct | 65% (31/48) | 75% (36/48) |
+| transformed | 60% (26/43) | 70% (30/43) |
+| vocabulary lookup | 71% (15/21) | 71% (15/21) |
 
 | Confidence band | Fields | Average confidence | Actually correct |
 | --- | ---: | ---: | ---: |
-| 0-40 | 60 | 29% | 65% |
-| 40-60 | 28 | 48% | 86% |
-| 60-80 | 15 | 68% | 93% |
-| 80-100 | 9 | 87% | 78% |
+| 0-40 | 68 | 27% | 52% |
+| 40-60 | 20 | 46% | 80% |
+| 60-80 | 16 | 67% | 94% |
+| 80-100 | 8 | 86% | 75% |
 
 ## Schema Compass + embeddings
 
@@ -252,13 +252,13 @@
 
 | Mapping type | Ranked first | In top 3 |
 | --- | ---: | ---: |
-| direct | 73% (35/48) | 81% (39/48) |
-| transformed | 81% (35/43) | 84% (36/43) |
-| vocabulary lookup | 81% (17/21) | 81% (17/21) |
+| direct | 69% (33/48) | 77% (37/48) |
+| transformed | 77% (33/43) | 84% (36/43) |
+| vocabulary lookup | 71% (15/21) | 71% (15/21) |
 
 | Confidence band | Fields | Average confidence | Actually correct |
 | --- | ---: | ---: | ---: |
-| 0-40 | 71 | 26% | 70% |
-| 40-60 | 28 | 48% | 93% |
-| 60-80 | 12 | 72% | 83% |
+| 0-40 | 79 | 24% | 66% |
+| 40-60 | 21 | 50% | 90% |
+| 60-80 | 11 | 72% | 82% |
 | 80-100 | 1 | 82% | 100% |

@@ -18,7 +18,7 @@ python -m benchmarks.synthea_omop.build                   # regenerate the data 
 **What the matcher sees:**
 - **Source:** 18 Synthea tables (253 columns) with names and data types only. Synthea's column descriptions live in its wiki, which has no clear license, so there are none. Real source systems often lack descriptions too.
 - **Target:** 16 OMOP tables (254 fields) with data types and OMOP's official field guidance.
-- **No team documents by default.** One optional document is included: a 12-line project glossary, [`synthea_omop/documents/omop_synthea_glossary.csv`](synthea_omop/documents/omop_synthea_glossary.csv) (`person,patient`, `visit,encounter`, `end,stop`, `concept_id,code` and so on). Results are reported with and without it ("+ documents").
+- **No team documents by default.** One optional document is included: a 10-line project glossary, [`synthea_omop/documents/omop_synthea_glossary.csv`](synthea_omop/documents/omop_synthea_glossary.csv) (`person,patient`, `visit,encounter`, `end,stop`, `concept_id,code` and so on). Results are reported with and without it ("+ documents").
 
 **The answer key** (`synthea_omop/data/gold.csv`) has 227 target fields. A field counts as correct if the top suggestion is *any* column the experts list for it (some fields can come from several tables).
 
@@ -47,39 +47,41 @@ The 16 OMOP tables are split once into two halves of 8 ([`synthea_omop/data/spli
 
 From [`synthea_omop/results.md`](synthea_omop/results.md). **Held-out tables** (52 fields with a source, 44 without), keyword matching:
 
-| Measure | Name similarity | Before | Now | Now + glossary |
-| --- | ---: | ---: | ---: | ---: |
-| Source table ranked first | 38% | 62% | 62% | 88% |
-| Source column ranked first | 2% | 12% | **31%** | **83%** |
-| Right column in the top 5 | 2% | 33% | **62%** | **86%** |
-| ... ranked first and confident enough to recommend (40+) | 2% | 8% | 8% | 48% |
-| Fields with no source left unmatched | 4% | 96% | 98% | **73%** |
-| Fields with no source scored 60+ (confidently wrong) | 20% | 2% | 2% | 2% |
-| Calibration error (lower is better) | 59 pts | 21 pts | 8 pts | **40 pts** |
+| Measure | Name similarity | Before | Now | Now + glossary | Now + glossary + embeddings |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source table ranked first | 38% | 62% | 62% | 62% | 75% |
+| Source column ranked first | 2% | 12% | **31%** | **60%** | **73%** |
+| Right column in the top 5 | 2% | 33% | **62%** | **65%** | **85%** |
+| ... ranked first and confident enough to recommend (40+) | 2% | 8% | 8% | 33% | |
+| Fields with no source left unmatched | 4% | 96% | 98% | **80%** | 93% |
+| Fields with no source scored 60+ (confidently wrong) | 20% | 2% | 2% | 2% | 2% |
+| Calibration error (lower is better) | 59 pts | 21 pts | 8 pts | **24 pts** | 40 pts |
+
+> **Correction.** The first version of these results reported 83% with the glossary. Two glossary entries, `care_site = organization` and `drug = medication`, had been written from a miss analysis that included held-out tables, and each spells out a held-out answer. With those removed, the glossary uses only vocabulary the development tables need, and the honest held-out figure is 60% (73% with embeddings). The table-level gain the leaked entries produced (62% → 88%) disappears. A test checks that those entries stay out, but the rule itself is a review discipline: a benchmark glossary may only use what development misses reveal.
 
 **All 16 tables** (112 fields with a source, 104 without):
 
 | Measure | Name similarity | Before | Now | Now + glossary | Now + embeddings | Now + embeddings + glossary |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Source table ranked first | 38% | 62% | 62% | 81% | 69% | 81% |
-| Source column ranked first | 7% | 20% | 39% | 75% | 42% | 78% |
-| Right column in the top 5 | 12% | 34% | 62% | 82% | 67% | 83% |
-| Fields with no source left unmatched | 2% | 86% | 89% | 79% | 94% | 90% |
+| Source table ranked first | 38% | 62% | 62% | 69% | 69% | 75% |
+| Source column ranked first | 7% | 20% | 39% | 64% | 42% | 72% |
+| Right column in the top 5 | 12% | 34% | 62% | 72% | 67% | 82% |
+| Fields with no source left unmatched | 2% | 86% | 89% | 81% | 94% | 90% |
 | Fields with no source scored 60+ (confidently wrong) | 26% | 3% | 3% | 3% | 3% | 3% |
-| Calibration error (lower is better) | 53 pts | 10 pts | 16 pts | 33 pts | 21 pts | 40 pts |
+| Calibration error (lower is better) | 53 pts | 10 pts | 16 pts | 26 pts | 21 pts | 38 pts |
 
 "Before" is the matcher at the time the benchmark was added. "Now" includes three changes, all made by looking only at development misses:
 
 1. **The matched table counts.** A candidate column whose table scores well below the best-matched source table is scaled down (to 40% at 60% of the best table's score or lower). This is relative, so it still works when every table score is low. Before, the fixed `min_parent_table` cut-off treated most tables alike here.
 2. **Generic column names are read with their table.** A source column named only by its role (`ID`, `CODE`, `NAME`, `DESCRIPTION`) and shared by several tables is compared as "patients id" rather than "id". Names that carry an entity, such as `ORD_NBR` or `PATIENT`, are left alone.
-3. **Project glossary.** A team can upload a CSV with `term,equivalent` columns like any other document. Its equivalences feed name and description matching for that project only. Nothing medical is built into the matcher.
+3. **Project glossary.** A team can upload a CSV with `term,equivalent` columns like any other document. Its equivalences feed name and description matching for that project only. Nothing medical is built into the matcher. A project can hold up to 2,000 equivalences. Terms are looked up by their first word, so a full glossary adds almost nothing to matching time.
 
 **What this says:**
-- **Without any documents, the right column is now in the top 5 for about 60% of held-out fields, up from a third, and ranked first for 31%, up from 12%.** Misses where another table's column beat the matched table's own column fell from 44 to 8 across the benchmark.
-- **A 12-line glossary is the biggest lever.** With it, the top suggestion is right for 83% of held-out fields. Writing down a handful of vocabulary differences is worth doing on any migration.
+- **Without any documents, the right column is now in the top 5 for about 60% of held-out fields, up from a third, and ranked first for 31%, up from 12%.** Misses where another table's column beat the matched table's own column fell from 44 to 12 across the benchmark.
+- **A 10-line glossary is the biggest lever.** With it, the top suggestion is right for 60% of held-out fields (73% with embeddings), and the right column is in the top 5 for 85% with both. Writing down a handful of vocabulary differences is worth doing on any migration.
 - **What got worse:**
-  - **Scores are more cautious than they should be.** With the glossary, calibration error is 40 points on held-out tables (33 across all tables, up from 10). Without it, held-out calibration improved (21 → 8), but across all tables it rose from 10 to 16. The reason is the same in both: more right answers now score under 40. With the glossary, 78% of held-out answers scored under 40 were correct. So "under 40" no longer reliably means "probably wrong". Read the ranking, not just the score, until confidence is recalibrated.
-  - **The glossary makes it worse at leaving no-source fields unmatched.** On held-out tables that fell from 98% to 73%. Fields such as `race_source_concept_id` (no source) and `race_concept_id` (from `patients.race`) look the same once `concept_id = code`, and metadata alone can't tell them apart. It still rarely scores them 60 or above (2%).
+  - **Scores are more cautious than they should be.** With the glossary, calibration error is 24 points on held-out tables (26 across all tables, up from 10). Without it, held-out calibration improved (21 → 8), but across all tables it rose from 10 to 16. The reason is the same in both: more right answers now score under 40. With the glossary, 14 of the 31 held-out answers scored under 40 (45%) were correct, so "under 40" doesn't reliably mean "probably wrong". Read the ranking, not just the score, until confidence is recalibrated.
+  - **The glossary makes it worse at leaving no-source fields unmatched.** On held-out tables that fell from 98% to 80%. Fields such as `race_source_concept_id` (no source) and `race_concept_id` (from `patients.race`) look the same once `concept_id = code`, and metadata alone can't tell them apart. It still rarely scores them 60 or above (2%).
   - **Embeddings add little now** (39% → 42% ranked first across all tables). With the glossary, they help ranking slightly but hurt calibration.
 
 ### Why it still misses
@@ -88,9 +90,9 @@ Across all 16 tables:
 
 | Cause | Misses (no documents) | Misses (with glossary) | Example |
 | --- | ---: | ---: | --- |
-| The target table was matched to the wrong source table | 37 | 16 | `death` → `observations` instead of `encounters` |
-| The right table, but the wrong column in it | 23 | 10 | `condition_end_date` → `conditions.start` instead of `stop` (without the glossary) |
-| The right table ranked first, but a column from another table won | 8 | 2 | `location_source_value` → `observations.value` instead of `patients.zip` |
+| The target table was matched to the wrong source table | 33 | 24 | `death` → `observations` instead of `encounters` |
+| The right table, but the wrong column in it | 23 | 9 | `condition_end_date` → `conditions.start` instead of `stop` (without the glossary) |
+| The right table ranked first, but a column from another table won | 12 | 7 | `location_source_value` → `observations.value` instead of `patients.zip` |
 
 ### What would improve it
 

@@ -118,6 +118,10 @@ def split_identifier(value: str | None) -> list[str]:
     return [t for t in re.findall(r"[a-z0-9]+", value.lower()) if t]
 
 
+MAX_GLOSSARY_TERMS = 2000   # equivalences per project; keeps matching fast and glossaries meaningful
+MAX_GLOSSARY_TERM_LENGTH = 100
+
+
 class Glossary:
     """A project's own word equivalences, e.g. ``person = patient`` or ``visit = encounter``.
 
@@ -125,10 +129,14 @@ class Glossary:
     may span several words. Matching is additive and works both ways: when a name contains one
     side of an equivalence, the other side's tokens are appended, so the original words still
     score. Equivalences are scoped to the project whose documents define them; nothing here is
-    built in."""
+    built in.
+
+    Rules are indexed by their first token, so the cost of reading a name depends on the name's
+    length, not on the size of the glossary."""
 
     def __init__(self, pairs: list[tuple[str, str]] | None = None):
         self.rules: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
+        self._by_first: dict[str, list[int]] = {}
         seen = set()
         for a, b in pairs or []:
             ta, tb = tuple(expand(split_identifier(a), False)), tuple(expand(split_identifier(b), False))
@@ -137,6 +145,7 @@ class Glossary:
             for rule in ((ta, tb), (tb, ta)):
                 if rule not in seen:
                     seen.add(rule)
+                    self._by_first.setdefault(rule[0][0], []).append(len(self.rules))
                     self.rules.append(rule)
 
     def __len__(self) -> int:
@@ -146,12 +155,17 @@ class Glossary:
         return bool(self.rules)
 
     def extra(self, tokens: list[str]) -> list[str]:
-        """Tokens to append for every glossary term found in ``tokens``."""
+        """Tokens to append for every glossary term found in ``tokens`` (each rule at most once,
+        in rule order)."""
+        matched: set[int] = set()
+        for i, token in enumerate(tokens):
+            for index in self._by_first.get(token, ()):
+                term = self.rules[index][0]
+                if tuple(tokens[i:i + len(term)]) == term:
+                    matched.add(index)
         out: list[str] = []
-        for term, equivalent in self.rules:
-            n = len(term)
-            if any(tuple(tokens[i:i + n]) == term for i in range(len(tokens) - n + 1)):
-                out.extend(equivalent)
+        for index in sorted(matched):
+            out.extend(self.rules[index][1])
         return out
 
 
