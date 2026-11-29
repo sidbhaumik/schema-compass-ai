@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Documentation
+- The README is now a shorter, task-focused guide. New sections cover whether it fits your project and what accuracy to expect, writing a glossary is its own step, and there's a getting-good-results checklist. Deployment, configuration, matching internals, the API and adapting it to a new domain moved to guides in `docs/`, and detailed sample results moved to `benchmarks/README.md`.
+
 ### Benchmark
 - New independent benchmark: Synthea → OMOP CDM v5.4, built from the OHDSI community's published field-level ETL mappings (227 target fields, pinned Apache-2.0 sources, two documented corrections). `python -m benchmarks.runner synthea_omop` compares Schema Compass with a name-similarity baseline. It reports accuracy by mapping type, top-3/top-5 recall, mean reciprocal rank, abstention on fields with no source, calibration and speed.
 - Results: the top suggestion is right for 20% of fields (right column in the top 5 for 34%, or 40% with embeddings), 86% of no-source fields are correctly left unmatched, and 3% of no-source fields get a confident wrong answer. A failure analysis shows domain vocabulary and weak table context cause most misses.

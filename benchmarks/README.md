@@ -100,6 +100,39 @@ Across all 16 tables:
 2. **Wrong-table matches.** Several OMOP tables are built from a Synthea table with a different name (`death` from `encounters`, `measurement` from `observations` and `procedures`, `cost` from five tables). Only documents, or S2T rows from an earlier wave, can bridge those.
 3. **Source descriptions.** Adding even short descriptions to source metadata is still the single biggest input-side improvement.
 
+## Bundled samples (regression checks)
+
+The four samples in `samples/` were written for this project, so they show the matcher's behavior on the cases they were designed to exercise, not its accuracy on unseen data. Use the Synthea → OMOP results above for that.
+
+Every sample has a hand-labeled answer key (`gold_mappings.csv`). `python -m schema_compass.cli evaluate` reports top-1 accuracy, recall@3, and whether target columns with no source are correctly left unmatched. Results without and with each sample's reference documents:
+
+| Sample | Tables correct | Columns correct | Right column in top 3 | No-source columns left unmatched |
+| --- | ---: | ---: | ---: | ---: |
+| Retail acquisition | 9/9 → 9/9 | 66/66 → 66/66 | 66/66 → 66/66 | 6/6 → 6/6 |
+| SaaS product analytics | 5/5 → 5/5 | 33/34 → 34/34 | 34/34 → 34/34 | 4/5 → 5/5 |
+| Clinic network EHR | 7/7 → 7/7 | 38/40 → 39/40 | 40/40 → 40/40 | 1/1 → 1/1 |
+| People analytics (HR) | 5/5 → 5/5 | 35/37 → 37/37 | 37/37 → 37/37 | 2/2 → 2/2 |
+
+The one remaining clinic miss is correct but low-confidence (`SCHEDULED_AT` ← `APPT_TS`, scored below 40), so it's counted as unmatched.
+
+With [embeddings](../docs/configuration.md#embeddings) turned on (`all-MiniLM-L6-v2`, documents loaded), every sample is at least as accurate as keyword-only matching, and the clinic sample improves:
+
+| Sample | Tables correct | Columns correct | Right column in top 3 | No-source columns left unmatched |
+| --- | ---: | ---: | ---: | ---: |
+| Retail acquisition | 9/9 | 66/66 | 66/66 | 6/6 |
+| SaaS product analytics | 5/5 | 34/34 | 34/34 | 5/5 |
+| Clinic network EHR | 7/7 | 40/40 | 40/40 | 1/1 |
+| People analytics (HR) | 5/5 | 37/37 | 37/37 | 2/2 |
+
+Embeddings measure topical closeness, not field role, so the blend is conservative:
+- Only the business name and description are embedded. Physical names and datatypes are already scored by the keyword and type checks.
+- The dense score gets a modest share (20%), and a cosine of 0.30 or below counts as no signal. Same-domain fields that are related but wrong often score 0.3 to 0.6. An earlier blend weighted embeddings at 45% from a 0.20 floor, which picked `SHPMT_ID` for a shipment's `order_id`, picked `DX_CD_SYS` for `ICD10_CODE`, and lifted `time_to_fill_days` (which has no source) over the abstain line.
+- Some margins are still narrow: `ORD_NBR` beats `SHPMT_ID` 91 to 89, and `DX_CD` beats `DX_CD_SYS` 53 to 52. Re-check them if you change `Weights`.
+
+`tests/test_embeddings.py` runs this comparison when `sentence-transformers` is installed.
+
+The scoring weights were tuned on the retail sample, and the other three were written afterwards as a check. All are small and synthetic, so treat these results as a regression check, not a benchmark. Before relying on the confidence bands for a real program, [measure them on your own fields](../docs/adapt-to-your-domain.md#1-measure-it-on-your-own-fields-first).
+
 ## Regression guard
 
 `tests/test_benchmarks.py` runs the benchmark in CI and fails if accuracy drops below the floors recorded here, for all tables and for the held-out half with and without the glossary. It also checks the committed split matches `balanced_split`.
