@@ -52,10 +52,8 @@ From [`synthea_omop/results.md`](synthea_omop/results.md). **Held-out tables** (
 | Source table ranked first | 38% | 62% | 62% | 62% | 75% |
 | Source column ranked first | 2% | 12% | **31%** | **60%** | **73%** |
 | Right column in the top 5 | 2% | 33% | **62%** | **65%** | **85%** |
-| ... ranked first and confident enough to recommend (40+) | 2% | 8% | 8% | 33% | |
-| Fields with no source left unmatched | 4% | 96% | 98% | **80%** | 93% |
-| Fields with no source scored 60+ (confidently wrong) | 20% | 2% | 2% | 2% | 2% |
-| Calibration error (lower is better) | 59 pts | 21 pts | 8 pts | **24 pts** | 40 pts |
+
+Ranking doesn't depend on calibration. For confidence, abstention and decisions, see [Confidence calibration](#confidence-calibration) below.
 
 > **Correction.** The first version of these results reported 83% with the glossary. Two glossary entries, `care_site = organization` and `drug = medication`, had been written from a miss analysis that included held-out tables, and each spells out a held-out answer. With those removed, the glossary uses only vocabulary the development tables need, and the honest held-out figure is 60% (73% with embeddings). The table-level gain the leaked entries produced (62% → 88%) disappears. A test checks that those entries stay out, but the rule itself is a review discipline: a benchmark glossary may only use what development misses reveal.
 
@@ -66,9 +64,6 @@ From [`synthea_omop/results.md`](synthea_omop/results.md). **Held-out tables** (
 | Source table ranked first | 38% | 62% | 62% | 69% | 69% | 75% |
 | Source column ranked first | 7% | 20% | 39% | 64% | 42% | 72% |
 | Right column in the top 5 | 12% | 34% | 62% | 72% | 67% | 82% |
-| Fields with no source left unmatched | 2% | 86% | 89% | 81% | 94% | 90% |
-| Fields with no source scored 60+ (confidently wrong) | 26% | 3% | 3% | 3% | 3% | 3% |
-| Calibration error (lower is better) | 53 pts | 10 pts | 16 pts | 26 pts | 21 pts | 38 pts |
 
 "Before" is the matcher at the time the benchmark was added. "Now" includes three changes, all made by looking only at development misses:
 
@@ -80,9 +75,43 @@ From [`synthea_omop/results.md`](synthea_omop/results.md). **Held-out tables** (
 - **Without any documents, the right column is now in the top 5 for about 60% of held-out fields, up from a third, and ranked first for 31%, up from 12%.** Misses where another table's column beat the matched table's own column fell from 44 to 12 across the benchmark.
 - **A 10-line glossary is the biggest lever.** With it, the top suggestion is right for 60% of held-out fields (73% with embeddings), and the right column is in the top 5 for 85% with both. Writing down a handful of vocabulary differences is worth doing on any migration.
 - **What got worse:**
-  - **Scores are more cautious than they should be.** With the glossary, calibration error is 24 points on held-out tables (26 across all tables, up from 10). Without it, held-out calibration improved (21 → 8), but across all tables it rose from 10 to 16. The reason is the same in both: more right answers now score under 40. With the glossary, 14 of the 31 held-out answers scored under 40 (45%) were correct, so "under 40" doesn't reliably mean "probably wrong". Read the ranking, not just the score, until confidence is recalibrated.
-  - **The glossary makes it worse at leaving no-source fields unmatched.** On held-out tables that fell from 98% to 80%. Fields such as `race_source_concept_id` (no source) and `race_concept_id` (from `patients.race`) look the same once `concept_id = code`, and metadata alone can't tell them apart. It still rarely scores them 60 or above (2%).
-  - **Embeddings add little now** (39% → 42% ranked first across all tables). With the glossary, they help ranking slightly but hurt calibration.
+  - **The glossary makes no-source fields look like real ones.** Fields such as `race_source_concept_id` (no source) and `race_concept_id` (from `patients.race`) look the same once `concept_id = code`, and metadata alone can't tell them apart.
+  - **Embeddings add little without a glossary** (39% → 42% ranked first across all tables).
+
+### Confidence calibration
+
+Ranking better left the raw scores too cautious: with the glossary, 14 of the 70 held-out fields scored under 40 had the right answer ranked first, so "No reliable source found" often wasn't true. Confidence is now **calibrated**: a curve per setup maps the raw score to how often a top answer with that score was actually right. A field with no source counts as wrong at whatever score it got, because any recommendation for it is wrong.
+
+- **What it's fitted on:** the development tables plus the four bundled samples, weighted equally. `python -m benchmarks.calibrate` refits the curves into [`schema_compass/calibration.json`](../schema_compass/calibration.json).
+- **Separate curves** for keyword-only and embeddings, each with and without a glossary, because each changes the score's scale. Calibration is monotone, so it never changes the ranking.
+- **Table matches aren't calibrated.** 36 labeled tables are too few to fit a curve.
+
+**Held-out tables, before → after calibration:**
+
+| Measure | Metadata only | + glossary | + embeddings | + glossary + embeddings |
+| --- | ---: | ---: | ---: | ---: |
+| Calibration error (lower is better) | 6 → 10 pts | **11 → 8 pts** | 3 → 10 pts | **11 → 7 pts** |
+| Right answer ranked first and scored 40+ | 8% → 14% | **33% → 56%** | 8% → 14% | **27% → 52%** |
+| Fields with no source left unmatched (under 40) | 98% → 96% | 80% → **66%** | 98% → 96% | 93% → **68%** |
+| Fields with no source scored 60+ | 2% → 2% | 2% → **7%** | 2% → 2% | 2% → **7%** |
+| Correct decisions overall | 49% → 51% | 54% → **60%** | 49% → 51% | 57% → 59% |
+
+Calibration error here counts every field, including those with no source, so it differs from the figures in earlier versions of this page, which counted only fields with a source.
+
+With the glossary, by decision label (held-out, 101 fields):
+
+| Score | Before: fields | Before: right | After: fields | After: right |
+| --- | ---: | ---: | ---: | ---: |
+| 80+ (Use this source) | 4 | 25% | 14 | **79%** |
+| 60–79 (Likely source) | 10 | 100% | 5 | 60% |
+| 40–59 (Possible source) | 17 | 35% | 31 | 48% |
+| Under 40 (No reliable source) | 70 | 20% | 51 | **4%** |
+
+**What this says:**
+- **With a glossary, the labels now mean what they say.** "Use this source" was right 11 times in 14, and only 2 of 51 fields under 40 had a right answer that was hidden.
+- **The cost is more fields to research.** More no-source fields now land in "Possible source, needs research" (40–59) instead of "No reliable source", and 3 of 44 scored 60+, up from 1. At those raw scores, about half the fields really do have the source shown, so a middle score is the honest answer, but those fields still need a person to check.
+- **Without a glossary, it didn't help on this benchmark.** Metadata-only raw scores were already close to calibrated here (3–6 points), and the curve, which also fits the samples' clean, well-described metadata, rates a few benchmark fields too high. On the samples, calibration error falls from 10–13 points to about 6 (in-sample).
+- **Calibration depends on the domain.** The same raw score means "almost certainly right" on the samples and "about even" on this benchmark. The curves are a compromise between the two; [your own labeled fields](../docs/adapt-to-your-domain.md#1-measure-it-on-your-own-fields-first) are the real test. A future version could fit each project's curve from its approve and reject decisions.
 
 ### Why it still misses
 
@@ -96,9 +125,10 @@ Across all 16 tables:
 
 ### What would improve it
 
-1. **Recalibrate confidence** now that rankings are better, so scores again mean what they say. The no-source fields that the glossary makes look like real ones need a better signal than names.
-2. **Wrong-table matches.** Several OMOP tables are built from a Synthea table with a different name (`death` from `encounters`, `measurement` from `observations` and `procedures`, `cost` from five tables). Only documents, or S2T rows from an earlier wave, can bridge those.
-3. **Source descriptions.** Adding even short descriptions to source metadata is still the single biggest input-side improvement.
+1. **A better signal for no-source fields.** The ones that a glossary makes look like real ones now land in "Possible source"; names alone can't tell them apart.
+2. **Per-project calibration** from each project's approve and reject decisions, since calibration depends on the domain.
+3. **Wrong-table matches.** Several OMOP tables are built from a Synthea table with a different name (`death` from `encounters`, `measurement` from `observations` and `procedures`, `cost` from five tables). Only documents, or S2T rows from an earlier wave, can bridge those.
+4. **Source descriptions.** Adding even short descriptions to source metadata is still the single biggest input-side improvement.
 
 ## Bundled samples (regression checks)
 
@@ -111,9 +141,9 @@ Every sample has a hand-labeled answer key (`gold_mappings.csv`). `python -m sch
 | Retail acquisition | 9/9 → 9/9 | 66/66 → 66/66 | 66/66 → 66/66 | 6/6 → 6/6 |
 | SaaS product analytics | 5/5 → 5/5 | 33/34 → 34/34 | 34/34 → 34/34 | 4/5 → 5/5 |
 | Clinic network EHR | 7/7 → 7/7 | 38/40 → 39/40 | 40/40 → 40/40 | 1/1 → 1/1 |
-| People analytics (HR) | 5/5 → 5/5 | 35/37 → 37/37 | 37/37 → 37/37 | 2/2 → 2/2 |
+| People analytics (HR) | 5/5 → 5/5 | 35/37 → 37/37 | 37/37 → 37/37 | 2/2 → 1/2 |
 
-The one remaining clinic miss is correct but low-confidence (`SCHEDULED_AT` ← `APPT_TS`, scored below 40), so it's counted as unmatched.
+The one remaining clinic miss is correct but low-confidence (`SCHEDULED_AT` ← `APPT_TS`, scored 36), so it's counted as unmatched. Since confidence calibration, `time_to_fill_days` in the HR sample, which has no source (it's computed from two dates), scores 46 against `FILLED_DT` and lands in "Possible source, needs research" instead of being left unmatched.
 
 With [embeddings](../docs/configuration.md#embeddings) turned on (`all-MiniLM-L6-v2`, documents loaded), every sample is at least as accurate as keyword-only matching, and the clinic sample improves:
 
@@ -122,7 +152,7 @@ With [embeddings](../docs/configuration.md#embeddings) turned on (`all-MiniLM-L6
 | Retail acquisition | 9/9 | 66/66 | 66/66 | 6/6 |
 | SaaS product analytics | 5/5 | 34/34 | 34/34 | 5/5 |
 | Clinic network EHR | 7/7 | 40/40 | 40/40 | 1/1 |
-| People analytics (HR) | 5/5 | 37/37 | 37/37 | 2/2 |
+| People analytics (HR) | 5/5 | 37/37 | 37/37 | 1/2 |
 
 Embeddings measure topical closeness, not field role, so the blend is conservative:
 - Only the business name and description are embedded. Physical names and datatypes are already scored by the keyword and type checks.

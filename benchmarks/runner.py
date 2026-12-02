@@ -27,6 +27,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from schema_compass.calibration import Calibrator
 from schema_compass.catalog import Catalog
 from schema_compass.engine import MatchEngine
 from schema_compass.knowledge import KnowledgeBase
@@ -115,12 +116,12 @@ def select(gold: list[GoldRow], split: dict[str, str], which: str) -> list[GoldR
 # --------------------------------------------------------------------------- systems
 class SchemaCompassSystem:
     def __init__(self, source: Catalog, target: Catalog, embedder=None, label="Schema Compass",
-                 documents: Path | None = None):
+                 documents: Path | None = None, calibrator=None):
         self.label = label
         knowledge = KnowledgeBase()
         if documents is not None:
             knowledge.add_path(documents)
-        self.engine = MatchEngine(source, target, knowledge=knowledge, embedder=embedder)
+        self.engine = MatchEngine(source, target, knowledge=knowledge, embedder=embedder, calibrator=calibrator)
         self.target = target
 
     def column(self, table: str, column: str, k: int = 10) -> Prediction:
@@ -202,18 +203,21 @@ def summarize(rows: list[dict]) -> dict:
                      for c in MAPPED},
         ms_per_lookup=round(1000 * sum(r["seconds"] for r in rows) / len(rows), 1) if rows else None,
     )
-    # Calibration on fields that have a source: does a score band's accuracy match its scores?
+    # Calibration: does each score band's accuracy match its scores? Every column field counts;
+    # for a field with no source (or a generated key) any recommendation is wrong, because that is
+    # what a decision label promises: "Use this source" at 80+ should be right about 8 times in 10.
+    fields = mapped + unmapped + generated
     calibration, ece = [], 0.0
     for low, high in BINS:
-        band = [r for r in mapped if low <= r["confidence"] < high]
+        band = [r for r in fields if low <= r["confidence"] < high]
         if band:
-            accuracy = top1(band) / len(band)
+            accuracy = sum(r["category"] in MAPPED and r["rank"] == 1 for r in band) / len(band)
             mean_conf = sum(r["confidence"] for r in band) / len(band) / 100
-            ece += len(band) / len(mapped) * abs(accuracy - mean_conf)
+            ece += len(band) / len(fields) * abs(accuracy - mean_conf)
             calibration.append(dict(band=f"{low}-{min(high, 100)}", fields=len(band),
                                     mean_confidence=round(mean_conf * 100, 1), actual_accuracy=round(accuracy * 100, 1)))
     summary["calibration"] = calibration
-    summary["expected_calibration_error"] = round(ece * 100, 1) if mapped else None
+    summary["expected_calibration_error"] = round(ece * 100, 1) if fields else None
     # One overall decision score: right source with a usable confidence, or correctly no source.
     decided = mapped + unmapped
     summary["correct_decisions"] = _rate(sum((r["category"] in MAPPED and r["rank"] == 1 and not r["abstained"])
@@ -270,6 +274,8 @@ def main(argv=None):
                         help="skip the runs that use the benchmark's optional documents/ folder")
     parser.add_argument("--write", action="store_true",
                         help="save results.md and results.json (dev, test and all splits)")
+    parser.add_argument("--raw", action="store_true",
+                        help="report uncalibrated scores (to compare with the shipped calibration)")
     parser.add_argument("--misses", type=int, default=0, help="print the first N Schema Compass misses")
     parser.add_argument("--write-split", action="store_true",
                         help="regenerate data/split.csv with balanced_split and exit")
@@ -291,14 +297,18 @@ def main(argv=None):
 
         embedder = Embedder(args.embeddings)
 
+    calibrator = Calibrator.identity() if args.raw else None
+
     def systems():  # fresh per split so cached table scores don't flatter the timings
-        built = [NameSimilarityBaseline(source, target), SchemaCompassSystem(source, target)]
+        built = [NameSimilarityBaseline(source, target), SchemaCompassSystem(source, target, calibrator=calibrator)]
         if documents:
-            built.append(SchemaCompassSystem(source, target, label="Schema Compass + documents", documents=documents))
+            built.append(SchemaCompassSystem(source, target, label="Schema Compass + documents", documents=documents,
+                                             calibrator=calibrator))
         if embedder:
-            built.append(SchemaCompassSystem(source, target, embedder, label="Schema Compass + embeddings"))
+            built.append(SchemaCompassSystem(source, target, embedder, label="Schema Compass + embeddings",
+                                             calibrator=calibrator))
             if documents:
-                built.append(SchemaCompassSystem(source, target, embedder, documents=documents,
+                built.append(SchemaCompassSystem(source, target, embedder, documents=documents, calibrator=calibrator,
                                                  label="Schema Compass + embeddings + documents"))
         return built
 

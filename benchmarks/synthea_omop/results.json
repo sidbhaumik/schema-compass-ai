@@ -82,28 +82,28 @@
             }
           }
         },
-        "ms_per_lookup": 1.9,
+        "ms_per_lookup": 2.0,
         "calibration": [
           {
             "band": "40-60",
-            "fields": 39,
-            "mean_confidence": 50.9,
-            "actual_accuracy": 15.4
+            "fields": 82,
+            "mean_confidence": 50.1,
+            "actual_accuracy": 7.3
           },
           {
             "band": "60-80",
-            "fields": 17,
-            "mean_confidence": 68.3,
-            "actual_accuracy": 5.9
+            "fields": 34,
+            "mean_confidence": 67.1,
+            "actual_accuracy": 2.9
           },
           {
             "band": "80-100",
-            "fields": 4,
-            "mean_confidence": 98.7,
+            "fields": 10,
+            "mean_confidence": 94.4,
             "actual_accuracy": 0.0
           }
         ],
-        "expected_calibration_error": 47.3,
+        "expected_calibration_error": 52.7,
         "correct_decisions": {
           "n": 7,
           "of": 120,
@@ -125,9 +125,9 @@
           "rate": 0.467
         },
         "column_top1_confident": {
-          "n": 9,
+          "n": 12,
           "of": 60,
-          "rate": 0.15
+          "rate": 0.2
         },
         "column_recall_at_3": {
           "n": 37,
@@ -141,14 +141,14 @@
         },
         "column_mrr": 0.552,
         "no_source_left_unmatched": {
-          "n": 50,
+          "n": 48,
           "of": 60,
-          "rate": 0.833
+          "rate": 0.8
         },
         "no_source_confidently_wrong": {
-          "n": 2,
+          "n": 4,
           "of": 60,
-          "rate": 0.033
+          "rate": 0.067
         },
         "generated_key_left_unmatched": {
           "n": 6,
@@ -193,38 +193,38 @@
             }
           }
         },
-        "ms_per_lookup": 3.8,
+        "ms_per_lookup": 3.9,
         "calibration": [
           {
             "band": "0-40",
-            "fields": 50,
-            "mean_confidence": 16.8,
-            "actual_accuracy": 38.0
+            "fields": 100,
+            "mean_confidence": 15.8,
+            "actual_accuracy": 16.0
           },
           {
             "band": "40-60",
-            "fields": 7,
-            "mean_confidence": 46.9,
-            "actual_accuracy": 100.0
+            "fields": 17,
+            "mean_confidence": 50.0,
+            "actual_accuracy": 47.1
           },
           {
             "band": "60-80",
-            "fields": 2,
-            "mean_confidence": 65.2,
+            "fields": 6,
+            "mean_confidence": 71.1,
             "actual_accuracy": 50.0
           },
           {
             "band": "80-100",
-            "fields": 1,
-            "mean_confidence": 90.6,
-            "actual_accuracy": 100.0
+            "fields": 3,
+            "mean_confidence": 93.4,
+            "actual_accuracy": 33.3
           }
         ],
-        "expected_calibration_error": 24.5,
+        "expected_calibration_error": 3.0,
         "correct_decisions": {
-          "n": 59,
+          "n": 60,
           "of": 120,
-          "rate": 0.492
+          "rate": 0.5
         }
       }
     },
@@ -242,9 +242,9 @@
           "rate": 0.683
         },
         "column_top1_confident": {
-          "n": 20,
+          "n": 32,
           "of": 60,
-          "rate": 0.333
+          "rate": 0.533
         },
         "column_recall_at_3": {
           "n": 47,
@@ -258,19 +258,19 @@
         },
         "column_mrr": 0.735,
         "no_source_left_unmatched": {
-          "n": 49,
+          "n": 42,
           "of": 60,
-          "rate": 0.817
+          "rate": 0.7
         },
         "no_source_confidently_wrong": {
-          "n": 2,
+          "n": 4,
           "of": 60,
-          "rate": 0.033
+          "rate": 0.067
         },
         "generated_key_left_unmatched": {
-          "n": 5,
+          "n": 4,
           "of": 6,
-          "rate": 0.833
+          "rate": 0.667
         },
         "by_category": {
           "direct": {
@@ -314,34 +314,34 @@
         "calibration": [
           {
             "band": "0-40",
-            "fields": 37,
-            "mean_confidence": 26.0,
-            "actual_accuracy": 56.8
+            "fields": 70,
+            "mean_confidence": 12.2,
+            "actual_accuracy": 12.9
           },
           {
             "band": "40-60",
-            "fields": 12,
-            "mean_confidence": 44.7,
-            "actual_accuracy": 83.3
+            "fields": 39,
+            "mean_confidence": 53.4,
+            "actual_accuracy": 51.3
           },
           {
             "band": "60-80",
             "fields": 6,
-            "mean_confidence": 65.9,
-            "actual_accuracy": 83.3
+            "mean_confidence": 75.7,
+            "actual_accuracy": 66.7
           },
           {
             "band": "80-100",
-            "fields": 5,
-            "mean_confidence": 84.4,
-            "actual_accuracy": 100.0
+            "fields": 11,
+            "mean_confidence": 92.3,
+            "actual_accuracy": 72.7
           }
         ],
-        "expected_calibration_error": 29.7,
+        "expected_calibration_error": 3.2,
         "correct_decisions": {
-          "n": 69,
+          "n": 74,
           "of": 120,
-          "rate": 0.575
+          "rate": 0.617
         }
       }
     },
@@ -359,9 +359,9 @@
           "rate": 0.5
         },
         "column_top1_confident": {
-          "n": 7,
+          "n": 11,
           "of": 60,
-          "rate": 0.117
+          "rate": 0.183
         },
         "column_recall_at_3": {
           "n": 40,
@@ -375,14 +375,14 @@
         },
         "column_mrr": 0.588,
         "no_source_left_unmatched": {
-          "n": 55,
+          "n": 50,
           "of": 60,
-          "rate": 0.917
+          "rate": 0.833
         },
         "no_source_confidently_wrong": {
-          "n": 2,
+          "n": 4,
           "of": 60,
-          "rate": 0.033
+          "rate": 0.067
         },
         "generated_key_left_unmatched": {
           "n": 6,
@@ -431,28 +431,34 @@
         "calibration": [
           {
             "band": "0-40",
-            "fields": 52,
-            "mean_confidence": 16.2,
-            "actual_accuracy": 44.2
+            "fields": 104,
+            "mean_confidence": 18.0,
+            "actual_accuracy": 18.3
           },
           {
             "band": "40-60",
-            "fields": 6,
-            "mean_confidence": 46.3,
-            "actual_accuracy": 83.3
+            "fields": 13,
+            "mean_confidence": 49.9,
+            "actual_accuracy": 53.8
           },
           {
             "band": "60-80",
+            "fields": 7,
+            "mean_confidence": 67.3,
+            "actual_accuracy": 42.9
+          },
+          {
+            "band": "80-100",
             "fields": 2,
-            "mean_confidence": 69.8,
-            "actual_accuracy": 100.0
+            "mean_confidence": 92.8,
+            "actual_accuracy": 50.0
           }
         ],
-        "expected_calibration_error": 29.0,
+        "expected_calibration_error": 2.7,
         "correct_decisions": {
-          "n": 62,
+          "n": 61,
           "of": 120,
-          "rate": 0.517
+          "rate": 0.508
         }
       }
     },
@@ -470,9 +476,9 @@
           "rate": 0.717
         },
         "column_top1_confident": {
-          "n": 15,
+          "n": 34,
           "of": 60,
-          "rate": 0.25
+          "rate": 0.567
         },
         "column_recall_at_3": {
           "n": 47,
@@ -486,19 +492,19 @@
         },
         "column_mrr": 0.755,
         "no_source_left_unmatched": {
-          "n": 53,
+          "n": 42,
           "of": 60,
-          "rate": 0.883
+          "rate": 0.7
         },
         "no_source_confidently_wrong": {
-          "n": 2,
+          "n": 5,
           "of": 60,
-          "rate": 0.033
+          "rate": 0.083
         },
         "generated_key_left_unmatched": {
-          "n": 5,
+          "n": 4,
           "of": 6,
-          "rate": 0.833
+          "rate": 0.667
         },
         "by_category": {
           "direct": {
@@ -542,34 +548,34 @@
         "calibration": [
           {
             "band": "0-40",
-            "fields": 43,
-            "mean_confidence": 24.5,
-            "actual_accuracy": 65.1
+            "fields": 68,
+            "mean_confidence": 13.3,
+            "actual_accuracy": 13.2
           },
           {
             "band": "40-60",
-            "fields": 10,
-            "mean_confidence": 47.0,
-            "actual_accuracy": 80.0
+            "fields": 36,
+            "mean_confidence": 50.8,
+            "actual_accuracy": 52.8
           },
           {
             "band": "60-80",
-            "fields": 6,
-            "mean_confidence": 72.0,
-            "actual_accuracy": 100.0
+            "fields": 13,
+            "mean_confidence": 70.2,
+            "actual_accuracy": 61.5
           },
           {
             "band": "80-100",
-            "fields": 1,
-            "mean_confidence": 82.0,
-            "actual_accuracy": 100.0
+            "fields": 9,
+            "mean_confidence": 89.5,
+            "actual_accuracy": 77.8
           }
         ],
-        "expected_calibration_error": 37.7,
+        "expected_calibration_error": 2.3,
         "correct_decisions": {
-          "n": 68,
+          "n": 76,
           "of": 120,
-          "rate": 0.567
+          "rate": 0.633
         }
       }
     }
@@ -660,25 +666,31 @@
         "ms_per_lookup": 2.0,
         "calibration": [
           {
+            "band": "0-40",
+            "fields": 2,
+            "mean_confidence": 37.2,
+            "actual_accuracy": 0.0
+          },
+          {
             "band": "40-60",
-            "fields": 24,
-            "mean_confidence": 52.0,
-            "actual_accuracy": 4.2
+            "fields": 60,
+            "mean_confidence": 51.0,
+            "actual_accuracy": 1.7
           },
           {
             "band": "60-80",
-            "fields": 27,
-            "mean_confidence": 68.4,
+            "fields": 36,
+            "mean_confidence": 68.0,
             "actual_accuracy": 0.0
           },
           {
             "band": "80-100",
-            "fields": 1,
-            "mean_confidence": 85.7,
+            "fields": 3,
+            "mean_confidence": 95.2,
             "actual_accuracy": 0.0
           }
         ],
-        "expected_calibration_error": 59.2,
+        "expected_calibration_error": 57.1,
         "correct_decisions": {
           "n": 3,
           "of": 96,
@@ -700,9 +712,9 @@
           "rate": 0.308
         },
         "column_top1_confident": {
-          "n": 4,
+          "n": 7,
           "of": 52,
-          "rate": 0.077
+          "rate": 0.135
         },
         "column_recall_at_3": {
           "n": 29,
@@ -716,9 +728,9 @@
         },
         "column_mrr": 0.438,
         "no_source_left_unmatched": {
-          "n": 43,
+          "n": 42,
           "of": 44,
-          "rate": 0.977
+          "rate": 0.955
         },
         "no_source_confidently_wrong": {
           "n": 1,
@@ -772,28 +784,34 @@
         "calibration": [
           {
             "band": "0-40",
-            "fields": 46,
-            "mean_confidence": 19.3,
-            "actual_accuracy": 26.1
+            "fields": 89,
+            "mean_confidence": 17.8,
+            "actual_accuracy": 10.1
+          },
+          {
+            "band": "40-60",
+            "fields": 5,
+            "mean_confidence": 48.9,
+            "actual_accuracy": 60.0
           },
           {
             "band": "60-80",
-            "fields": 4,
-            "mean_confidence": 73.7,
-            "actual_accuracy": 75.0
+            "fields": 2,
+            "mean_confidence": 77.9,
+            "actual_accuracy": 100.0
           },
           {
             "band": "80-100",
-            "fields": 2,
-            "mean_confidence": 87.9,
-            "actual_accuracy": 50.0
+            "fields": 5,
+            "mean_confidence": 94.5,
+            "actual_accuracy": 40.0
           }
         ],
-        "expected_calibration_error": 7.6,
+        "expected_calibration_error": 10.5,
         "correct_decisions": {
-          "n": 47,
+          "n": 49,
           "of": 96,
-          "rate": 0.49
+          "rate": 0.51
         }
       }
     },
@@ -811,9 +829,9 @@
           "rate": 0.596
         },
         "column_top1_confident": {
-          "n": 17,
+          "n": 29,
           "of": 52,
-          "rate": 0.327
+          "rate": 0.558
         },
         "column_recall_at_3": {
           "n": 34,
@@ -827,14 +845,14 @@
         },
         "column_mrr": 0.659,
         "no_source_left_unmatched": {
-          "n": 35,
+          "n": 29,
           "of": 44,
-          "rate": 0.795
+          "rate": 0.659
         },
         "no_source_confidently_wrong": {
-          "n": 1,
+          "n": 3,
           "of": 44,
-          "rate": 0.023
+          "rate": 0.068
         },
         "generated_key_left_unmatched": {
           "n": 4,
@@ -879,38 +897,38 @@
             }
           }
         },
-        "ms_per_lookup": 3.9,
+        "ms_per_lookup": 4.0,
         "calibration": [
           {
             "band": "0-40",
-            "fields": 31,
-            "mean_confidence": 27.7,
-            "actual_accuracy": 45.2
+            "fields": 51,
+            "mean_confidence": 13.8,
+            "actual_accuracy": 3.9
           },
           {
             "band": "40-60",
-            "fields": 8,
-            "mean_confidence": 46.8,
-            "actual_accuracy": 75.0
+            "fields": 31,
+            "mean_confidence": 53.0,
+            "actual_accuracy": 48.4
           },
           {
             "band": "60-80",
-            "fields": 10,
-            "mean_confidence": 67.3,
-            "actual_accuracy": 100.0
+            "fields": 5,
+            "mean_confidence": 73.0,
+            "actual_accuracy": 60.0
           },
           {
             "band": "80-100",
-            "fields": 3,
-            "mean_confidence": 89.2,
-            "actual_accuracy": 33.3
+            "fields": 14,
+            "mean_confidence": 88.6,
+            "actual_accuracy": 78.6
           }
         ],
-        "expected_calibration_error": 24.2,
+        "expected_calibration_error": 8.4,
         "correct_decisions": {
-          "n": 52,
+          "n": 58,
           "of": 96,
-          "rate": 0.542
+          "rate": 0.604
         }
       }
     },
@@ -928,9 +946,9 @@
           "rate": 0.327
         },
         "column_top1_confident": {
-          "n": 4,
+          "n": 7,
           "of": 52,
-          "rate": 0.077
+          "rate": 0.135
         },
         "column_recall_at_3": {
           "n": 31,
@@ -944,9 +962,9 @@
         },
         "column_mrr": 0.459,
         "no_source_left_unmatched": {
-          "n": 43,
+          "n": 42,
           "of": 44,
-          "rate": 0.977
+          "rate": 0.955
         },
         "no_source_confidently_wrong": {
           "n": 1,
@@ -996,32 +1014,38 @@
             }
           }
         },
-        "ms_per_lookup": 6.3,
+        "ms_per_lookup": 6.8,
         "calibration": [
           {
             "band": "0-40",
-            "fields": 46,
-            "mean_confidence": 16.6,
-            "actual_accuracy": 28.3
+            "fields": 89,
+            "mean_confidence": 18.5,
+            "actual_accuracy": 11.2
           },
           {
             "band": "40-60",
-            "fields": 2,
-            "mean_confidence": 57.8,
-            "actual_accuracy": 100.0
+            "fields": 5,
+            "mean_confidence": 44.7,
+            "actual_accuracy": 60.0
           },
           {
             "band": "60-80",
-            "fields": 4,
-            "mean_confidence": 72.0,
-            "actual_accuracy": 50.0
+            "fields": 2,
+            "mean_confidence": 71.5,
+            "actual_accuracy": 100.0
+          },
+          {
+            "band": "80-100",
+            "fields": 5,
+            "mean_confidence": 87.5,
+            "actual_accuracy": 40.0
           }
         ],
-        "expected_calibration_error": 13.6,
+        "expected_calibration_error": 10.1,
         "correct_decisions": {
-          "n": 47,
+          "n": 49,
           "of": 96,
-          "rate": 0.49
+          "rate": 0.51
         }
       }
     },
@@ -1039,9 +1063,9 @@
           "rate": 0.731
         },
         "column_top1_confident": {
-          "n": 14,
+          "n": 27,
           "of": 52,
-          "rate": 0.269
+          "rate": 0.519
         },
         "column_recall_at_3": {
           "n": 41,
@@ -1055,14 +1079,14 @@
         },
         "column_mrr": 0.779,
         "no_source_left_unmatched": {
-          "n": 41,
+          "n": 30,
           "of": 44,
-          "rate": 0.932
+          "rate": 0.682
         },
         "no_source_confidently_wrong": {
-          "n": 1,
+          "n": 3,
           "of": 44,
-          "rate": 0.023
+          "rate": 0.068
         },
         "generated_key_left_unmatched": {
           "n": 4,
@@ -1107,32 +1131,38 @@
             }
           }
         },
-        "ms_per_lookup": 4.2,
+        "ms_per_lookup": 4.3,
         "calibration": [
           {
             "band": "0-40",
-            "fields": 36,
-            "mean_confidence": 24.6,
-            "actual_accuracy": 66.7
+            "fields": 54,
+            "mean_confidence": 14.2,
+            "actual_accuracy": 20.4
           },
           {
             "band": "40-60",
-            "fields": 11,
-            "mean_confidence": 52.2,
-            "actual_accuracy": 100.0
+            "fields": 28,
+            "mean_confidence": 51.1,
+            "actual_accuracy": 46.4
           },
           {
             "band": "60-80",
-            "fields": 5,
-            "mean_confidence": 71.5,
-            "actual_accuracy": 60.0
+            "fields": 10,
+            "mean_confidence": 72.8,
+            "actual_accuracy": 80.0
+          },
+          {
+            "band": "80-100",
+            "fields": 9,
+            "mean_confidence": 86.1,
+            "actual_accuracy": 66.7
           }
         ],
-        "expected_calibration_error": 40.4,
+        "expected_calibration_error": 7.0,
         "correct_decisions": {
-          "n": 55,
+          "n": 57,
           "of": 96,
-          "rate": 0.573
+          "rate": 0.594
         }
       }
     }
@@ -1223,25 +1253,31 @@
         "ms_per_lookup": 2.0,
         "calibration": [
           {
+            "band": "0-40",
+            "fields": 2,
+            "mean_confidence": 37.2,
+            "actual_accuracy": 0.0
+          },
+          {
             "band": "40-60",
-            "fields": 63,
-            "mean_confidence": 51.3,
-            "actual_accuracy": 11.1
+            "fields": 142,
+            "mean_confidence": 50.5,
+            "actual_accuracy": 4.9
           },
           {
             "band": "60-80",
-            "fields": 44,
-            "mean_confidence": 68.4,
-            "actual_accuracy": 2.3
+            "fields": 70,
+            "mean_confidence": 67.6,
+            "actual_accuracy": 1.4
           },
           {
             "band": "80-100",
-            "fields": 5,
-            "mean_confidence": 96.1,
+            "fields": 13,
+            "mean_confidence": 94.6,
             "actual_accuracy": 0.0
           }
         ],
-        "expected_calibration_error": 52.9,
+        "expected_calibration_error": 54.6,
         "correct_decisions": {
           "n": 10,
           "of": 216,
@@ -1263,9 +1299,9 @@
           "rate": 0.393
         },
         "column_top1_confident": {
-          "n": 13,
+          "n": 19,
           "of": 112,
-          "rate": 0.116
+          "rate": 0.17
         },
         "column_recall_at_3": {
           "n": 66,
@@ -1279,14 +1315,14 @@
         },
         "column_mrr": 0.499,
         "no_source_left_unmatched": {
-          "n": 93,
+          "n": 90,
           "of": 104,
-          "rate": 0.894
+          "rate": 0.865
         },
         "no_source_confidently_wrong": {
-          "n": 3,
+          "n": 5,
           "of": 104,
-          "rate": 0.029
+          "rate": 0.048
         },
         "generated_key_left_unmatched": {
           "n": 10,
@@ -1335,34 +1371,34 @@
         "calibration": [
           {
             "band": "0-40",
-            "fields": 96,
-            "mean_confidence": 18.0,
-            "actual_accuracy": 32.3
+            "fields": 189,
+            "mean_confidence": 16.7,
+            "actual_accuracy": 13.2
           },
           {
             "band": "40-60",
-            "fields": 7,
-            "mean_confidence": 46.9,
-            "actual_accuracy": 100.0
+            "fields": 22,
+            "mean_confidence": 49.8,
+            "actual_accuracy": 50.0
           },
           {
             "band": "60-80",
-            "fields": 6,
-            "mean_confidence": 70.9,
-            "actual_accuracy": 66.7
+            "fields": 8,
+            "mean_confidence": 72.8,
+            "actual_accuracy": 62.5
           },
           {
             "band": "80-100",
-            "fields": 3,
-            "mean_confidence": 88.8,
-            "actual_accuracy": 66.7
+            "fields": 8,
+            "mean_confidence": 94.1,
+            "actual_accuracy": 37.5
           }
         ],
-        "expected_calibration_error": 16.4,
+        "expected_calibration_error": 5.3,
         "correct_decisions": {
-          "n": 106,
+          "n": 109,
           "of": 216,
-          "rate": 0.491
+          "rate": 0.505
         }
       }
     },
@@ -1380,9 +1416,9 @@
           "rate": 0.643
         },
         "column_top1_confident": {
-          "n": 37,
+          "n": 61,
           "of": 112,
-          "rate": 0.33
+          "rate": 0.545
         },
         "column_recall_at_3": {
           "n": 81,
@@ -1396,19 +1432,19 @@
         },
         "column_mrr": 0.7,
         "no_source_left_unmatched": {
-          "n": 84,
+          "n": 71,
           "of": 104,
-          "rate": 0.808
+          "rate": 0.683
         },
         "no_source_confidently_wrong": {
-          "n": 3,
+          "n": 7,
           "of": 104,
-          "rate": 0.029
+          "rate": 0.067
         },
         "generated_key_left_unmatched": {
-          "n": 9,
+          "n": 8,
           "of": 11,
-          "rate": 0.818
+          "rate": 0.727
         },
         "by_category": {
           "direct": {
@@ -1452,34 +1488,34 @@
         "calibration": [
           {
             "band": "0-40",
-            "fields": 68,
-            "mean_confidence": 26.8,
-            "actual_accuracy": 51.5
+            "fields": 121,
+            "mean_confidence": 12.8,
+            "actual_accuracy": 9.1
           },
           {
             "band": "40-60",
-            "fields": 20,
-            "mean_confidence": 45.6,
-            "actual_accuracy": 80.0
+            "fields": 70,
+            "mean_confidence": 53.2,
+            "actual_accuracy": 50.0
           },
           {
             "band": "60-80",
-            "fields": 16,
-            "mean_confidence": 66.8,
-            "actual_accuracy": 93.8
+            "fields": 11,
+            "mean_confidence": 74.5,
+            "actual_accuracy": 63.6
           },
           {
             "band": "80-100",
-            "fields": 8,
-            "mean_confidence": 86.2,
-            "actual_accuracy": 75.0
+            "fields": 25,
+            "mean_confidence": 90.2,
+            "actual_accuracy": 76.0
           }
         ],
-        "expected_calibration_error": 25.8,
+        "expected_calibration_error": 5.1,
         "correct_decisions": {
-          "n": 121,
+          "n": 132,
           "of": 216,
-          "rate": 0.56
+          "rate": 0.611
         }
       }
     },
@@ -1497,9 +1533,9 @@
           "rate": 0.42
         },
         "column_top1_confident": {
-          "n": 11,
+          "n": 18,
           "of": 112,
-          "rate": 0.098
+          "rate": 0.161
         },
         "column_recall_at_3": {
           "n": 71,
@@ -1513,14 +1549,14 @@
         },
         "column_mrr": 0.528,
         "no_source_left_unmatched": {
-          "n": 98,
+          "n": 92,
           "of": 104,
-          "rate": 0.942
+          "rate": 0.885
         },
         "no_source_confidently_wrong": {
-          "n": 3,
+          "n": 5,
           "of": 104,
-          "rate": 0.029
+          "rate": 0.048
         },
         "generated_key_left_unmatched": {
           "n": 10,
@@ -1565,32 +1601,38 @@
             }
           }
         },
-        "ms_per_lookup": 4.1,
+        "ms_per_lookup": 4.2,
         "calibration": [
           {
             "band": "0-40",
-            "fields": 98,
-            "mean_confidence": 16.4,
-            "actual_accuracy": 36.7
+            "fields": 193,
+            "mean_confidence": 18.2,
+            "actual_accuracy": 15.0
           },
           {
             "band": "40-60",
-            "fields": 8,
-            "mean_confidence": 49.2,
-            "actual_accuracy": 87.5
+            "fields": 18,
+            "mean_confidence": 48.5,
+            "actual_accuracy": 55.6
           },
           {
             "band": "60-80",
-            "fields": 6,
-            "mean_confidence": 71.3,
-            "actual_accuracy": 66.7
+            "fields": 9,
+            "mean_confidence": 68.2,
+            "actual_accuracy": 55.6
+          },
+          {
+            "band": "80-100",
+            "fields": 7,
+            "mean_confidence": 89.0,
+            "actual_accuracy": 42.9
           }
         ],
-        "expected_calibration_error": 20.8,
+        "expected_calibration_error": 5.2,
         "correct_decisions": {
-          "n": 109,
+          "n": 110,
           "of": 216,
-          "rate": 0.505
+          "rate": 0.509
         }
       }
     },
@@ -1608,9 +1650,9 @@
           "rate": 0.723
         },
         "column_top1_confident": {
-          "n": 29,
+          "n": 61,
           "of": 112,
-          "rate": 0.259
+          "rate": 0.545
         },
         "column_recall_at_3": {
           "n": 88,
@@ -1624,19 +1666,19 @@
         },
         "column_mrr": 0.766,
         "no_source_left_unmatched": {
-          "n": 94,
+          "n": 72,
           "of": 104,
-          "rate": 0.904
+          "rate": 0.692
         },
         "no_source_confidently_wrong": {
-          "n": 3,
+          "n": 8,
           "of": 104,
-          "rate": 0.029
+          "rate": 0.077
         },
         "generated_key_left_unmatched": {
-          "n": 9,
+          "n": 8,
           "of": 11,
-          "rate": 0.818
+          "rate": 0.727
         },
         "by_category": {
           "direct": {
@@ -1676,38 +1718,38 @@
             }
           }
         },
-        "ms_per_lookup": 4.1,
+        "ms_per_lookup": 4.2,
         "calibration": [
           {
             "band": "0-40",
-            "fields": 79,
-            "mean_confidence": 24.5,
-            "actual_accuracy": 65.8
+            "fields": 122,
+            "mean_confidence": 13.7,
+            "actual_accuracy": 16.4
           },
           {
             "band": "40-60",
-            "fields": 21,
-            "mean_confidence": 49.7,
-            "actual_accuracy": 90.5
+            "fields": 64,
+            "mean_confidence": 50.9,
+            "actual_accuracy": 50.0
           },
           {
             "band": "60-80",
-            "fields": 11,
-            "mean_confidence": 71.8,
-            "actual_accuracy": 81.8
+            "fields": 23,
+            "mean_confidence": 71.3,
+            "actual_accuracy": 69.6
           },
           {
             "band": "80-100",
-            "fields": 1,
-            "mean_confidence": 82.0,
-            "actual_accuracy": 100.0
+            "fields": 18,
+            "mean_confidence": 87.8,
+            "actual_accuracy": 72.2
           }
         ],
-        "expected_calibration_error": 37.9,
+        "expected_calibration_error": 3.1,
         "correct_decisions": {
-          "n": 123,
+          "n": 133,
           "of": 216,
-          "rate": 0.569
+          "rate": 0.616
         }
       }
     }

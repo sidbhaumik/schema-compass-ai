@@ -53,7 +53,12 @@ A passage counts as evidence for a candidate only when it names both the target 
 | 40–59 | **Possible source, needs research** |
 | Under 40 | **No reliable source found**: probably a new, derived or out-of-scope field |
 
-On the [independent benchmark](../benchmarks/README.md), scores are cautious, especially with a glossary: many correct answers score under 40. Until confidence is recalibrated, look at the ranked candidates, not just the decision label.
+Column scores are **calibrated**: a score of 80 means that, on the data the curves were fitted on, about 8 in 10 top answers with that score were right, counting fields with no source as wrong. The engine first computes a raw score from the signals above, then maps it through a curve for the project's setup (keyword-only or embeddings, with or without a glossary), stored in [`calibration.json`](../schema_compass/calibration.json). Each candidate keeps its `raw_score` in the API response.
+
+- **Order never changes.** The curves only go up, so calibration changes the scores and labels, not the ranking.
+- **Reviewer decisions win.** An approved pair still scores at least 97, and a rejected one at most 5.
+- **Table matches** and **AI review** blends aren't calibrated yet: there are too few labeled tables, and AI review hasn't been benchmarked.
+- **It depends on the domain.** The curves are fitted on a public healthcare benchmark and four synthetic samples. On the benchmark's held-out tables with a glossary, "Use this source" was right 11 times in 14 and fewer than 1 in 20 fields under 40 had a right answer; see the [results](../benchmarks/README.md#confidence-calibration). Check it on [your own fields](adapt-to-your-domain.md#1-measure-it-on-your-own-fields-first).
 
 ## Scale
 

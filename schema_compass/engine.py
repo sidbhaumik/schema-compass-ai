@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .advisor import advise
+from .calibration import Calibrator, curve_key, default_calibrator
 from .catalog import Catalog, Column, Table
 from .feedback import FeedbackStore
 from .index import Embedder, SimilarityModel, readable_text
@@ -67,7 +68,7 @@ def calibrate(raw: np.ndarray | float) -> np.ndarray | float:
 class MatchEngine:
     def __init__(self, source: Catalog, target: Catalog, *, knowledge: KnowledgeBase | None = None,
                  feedback: FeedbackStore | None = None, embedder: Embedder | None = None,
-                 reranker=None, weights: Weights | None = None):
+                 reranker=None, weights: Weights | None = None, calibrator: Calibrator | None = None):
         if not source.tables:
             raise ValueError("Source catalog is empty.")
         self.source, self.target = source, target
@@ -75,6 +76,9 @@ class MatchEngine:
         self.feedback = feedback
         self.reranker = reranker
         self.weights = weights or Weights()
+        self.calibrator = calibrator if calibrator is not None else default_calibrator()
+        self._curves = {level: curve_key(level, embedder is not None, bool(self.knowledge.terms))
+                        for level in ("table", "column")}
         tables_per_name: dict[str, set[str]] = {}
         for column in source.columns:
             tables_per_name.setdefault(column.name.casefold(), set()).add(column.table.id)
@@ -291,6 +295,7 @@ class MatchEngine:
         query = readable_text(target_item) + (f" in {readable_text(target_table)}" if target_column else "")
         context = [dict(chunk.to_dict(), score=round(score, 3))
                    for chunk, score in self.knowledge.search(query, k=4)]
+        self._calibrate(candidates, "column" if target_column else "table")
         llm = None
         if rerank and self.reranker is not None and candidates:
             llm = self.reranker.rerank(target_table, target_column, candidates, context)
@@ -325,6 +330,19 @@ class MatchEngine:
             trace=trace)
         result["advice"] = advise(result)
         return result
+
+    def _calibrate(self, candidates: list[dict], level: str):
+        """Replace each raw score with calibrated confidence; keep reviewer decisions pinned."""
+        key = self._curves[level]
+        for cand in candidates:
+            raw = cand["score"]
+            score = self.calibrator(raw, key)
+            kinds = [(e.get("kind"), e.get("strength", 0)) for e in cand.get("evidence", [])]
+            if any(k == "feedback" and st >= 1 for k, st in kinds):
+                score = max(score, 97.0)
+            elif any(k == "feedback" and st <= -1 for k, st in kinds):
+                score = min(score, 5.0)
+            cand["raw_score"], cand["score"] = raw, round(score, 1)
 
     def _trace(self, target_table: Table, target_column: Column | None, considered: int,
                candidates: list[dict], context: list[dict], warnings: list[dict], rerank: bool,
