@@ -33,7 +33,7 @@ concept_id,code,Concept ids are looked up from the source code
 - **Terms can span several words.** Separate several equivalents with `|`. Underscores and spaces are treated alike (`concept_id` = "concept id").
 - **Only list words that genuinely differ between the two systems.** Common abbreviations such as `CUST`, `AMT` or `DT` are already expanded.
 - **Write it from what you observe**, such as misses on fields you've already reviewed, not from the answers you're about to test. Otherwise your accuracy measurement will flatter itself; that happened once on this project's benchmark.
-- **Watch the trade-off.** On the benchmark, a glossary lowered how often no-source fields were left unmatched (98% → 80%), because pairs like `race_concept_id` and `race_source_concept_id` start to look alike. Check a few no-source fields after adding one.
+- **Watch the trade-off.** On the benchmark, a glossary lowered how often no-source fields were left unmatched (98% → 66% with calibrated scores), because pairs like `race_concept_id` and `race_source_concept_id` start to look alike. They mostly land in "Possible source, needs research". Check a few no-source fields after adding one.
 
 A project can hold up to 2,000 equivalences.
 
@@ -60,4 +60,4 @@ Contributions of public, expert-made mappings from other domains are welcome. Se
 
 ## 6. Tune with care
 
-`Weights` in [`engine.py`](../schema_compass/engine.py) controls how signals are combined. If you change it, check your labeled fields, the samples and the benchmark's held-out tables. CI fails if the benchmark drops below its floors. Tuning on the same fields you score yourself on gives misleadingly good numbers.
+`Weights` in [`engine.py`](../schema_compass/engine.py) controls how signals are combined. If you change it, refit the confidence curves with `python -m benchmarks.calibrate` (it uses only development data), then check your labeled fields, the samples and the benchmark's held-out tables. CI fails if the benchmark drops below its floors. Tuning on the same fields you score yourself on gives misleadingly good numbers.

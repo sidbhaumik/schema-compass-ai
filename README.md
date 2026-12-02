@@ -49,7 +49,7 @@ Schema Compass is a **shortlisting assistant, not autopilot**. On an [independen
 | + glossary and embeddings | 73% | 85% |
 | *Searching by name alone, for comparison* | *2%* | *2%* |
 
-It's also cautious: it scored 60 or more on only 2% of fields that have no real source. Results improve a lot with source descriptions, a glossary and earlier mapping documents ([see below](#getting-good-results)). The bundled samples score near 100%, but they were written for this project, so the benchmark is the number to trust. To measure it on your own fields, see [adapting it to your domain](docs/adapt-to-your-domain.md).
+Confidence is calibrated, so the labels mean what they say: with a glossary, held-out answers labeled "Use this source" were right 11 times in 14, and fields with no real source rarely scored 60 or more (7%). Results improve a lot with source descriptions, a glossary and earlier mapping documents ([see below](#getting-good-results)). The bundled samples score near 100%, but they were written for this project, so the benchmark is the number to trust. To measure it on your own fields, see [adapting it to your domain](docs/adapt-to-your-domain.md).
 
 ## Get started in five minutes
 
@@ -223,7 +223,7 @@ On **Bulk mapping**, pick a target table to map every column, or upload a CSV/Ex
 1. **Add descriptions and business names** to the metadata, especially the source's. They're the strongest signals, and the quality report shows what's missing.
 2. **Write a glossary** of the words that differ between the two systems (step 4).
 3. **Upload earlier S2T sheets** and relevant Slack threads or notes (step 5).
-4. **Review the top 5, not just #1.** On unfamiliar data the right answer is often second or third, and scores are cautious: some correct answers score under 40.
+4. **Review the top 5, not just #1.** On unfamiliar data the right answer is often second or third. "Possible source, needs research" (40–59) means about even odds, so check those fields by hand.
 5. **Approve and reject as you go.** Decisions improve later searches, and they export as the next wave's S2T sheet.
 6. **Optional:** turn on [embeddings](docs/configuration.md#embeddings), which helped most together with a glossary, and [AI review with Claude](docs/configuration.md#ai-review).
 7. **Before relying on it for a program,** [measure it on 50–100 of your own fields](docs/adapt-to-your-domain.md#1-measure-it-on-your-own-fields-first).

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Confidence
+- **Calibrated confidence.** Column scores now pass through a curve that maps the raw score to how often a top answer with that score was actually right, so the decision labels mean what they say. There's one curve each for keyword-only and embeddings, with and without a glossary, fitted by `python -m benchmarks.calibrate` on the benchmark's development tables and the bundled samples, and shipped in `schema_compass/calibration.json`. The ranking doesn't change, reviewer approvals and rejections still pin scores, and each candidate keeps its `raw_score`. Table matches and AI review blends aren't calibrated yet.
+- On held-out benchmark tables with a glossary: calibration error 11 → 8 points, "Use this source" right 11 times in 14, right answers confident enough to recommend 33% → 56%, and correct decisions overall 54% → 60%. The cost: fewer no-source fields are left unmatched (80% → 66%); most land in "Possible source, needs research", and 3 of 44 score 60+ (up from 1). Without a glossary, held-out calibration error rises from 6 to 10 points, because raw scores were already close on this benchmark.
+- The benchmark's calibration error now counts every field, including those with no source, and the runner has `--raw` to report uncalibrated scores. CI fails if held-out calibration error goes above 12 points (10 with the glossary).
+
 ### Documentation
 - The README is now a shorter, task-focused guide. New sections cover whether it fits your project and what accuracy to expect, writing a glossary is its own step, and there's a getting-good-results checklist. Deployment, configuration, matching internals, the API and adapting it to a new domain moved to guides in `docs/`, and detailed sample results moved to `benchmarks/README.md`.
 
@@ -14,7 +19,7 @@
 - **The matched table counts.** Columns from source tables that score well below the best-matched table are scaled down, so look-alike names elsewhere in the source no longer outrank the matched table's own columns.
 - **Generic column names** such as `ID` or `CODE`, when shared by several tables, are compared together with their table name.
 - **Project glossaries.** Upload a CSV with `term,equivalent` columns to teach the matcher your own vocabulary (e.g. `person,patient`). It applies to that project only. Up to 2,000 equivalences, looked up by first word so matching stays fast.
-- Benchmark: split into development and held-out tables. On held-out tables the right column is ranked first for 31% of fields with metadata alone (up from 12%), 60% with a 10-line glossary, and 73% with glossary and embeddings. With the glossary, confidence is too cautious and fewer no-source fields are left unmatched (80%). A first version reported 83%, but two glossary entries had leaked held-out answers and were removed.
+- Benchmark: split into development and held-out tables. On held-out tables the right column is ranked first for 31% of fields with metadata alone (up from 12%), 60% with a 10-line glossary, and 73% with glossary and embeddings. With the glossary, raw confidence was too cautious and fewer no-source fields were left unmatched (80%); see Confidence above. A first version reported 83%, but two glossary entries had leaked held-out answers and were removed.
 - Turning on embeddings no longer lowers accuracy on the bundled samples. The dense signal now embeds only business names and descriptions, gets a 20% share instead of 45%, and ignores cosines at or below 0.30 (`Weights.dense_floor` / `dense_ceiling`). Embeddings-on is now at least as accurate as keyword-only on all four samples and fixes the clinic `SCHEDULED_AT` false abstention. A new test checks this when `sentence-transformers` is installed.
 
 ### Build

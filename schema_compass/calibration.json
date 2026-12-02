@@ -1,0 +1,9 @@
+{
+ "meta": {"fitted_on": "Synthea→OMOP development tables + bundled samples", "embedding_model": "sentence-transformers/all-MiniLM-L6-v2", "points": {"column|keywords|plain": {"benchmark_dev": 126, "samples": 191}, "column|keywords|glossary": {"benchmark_dev": 126, "samples": 191}, "column|embeddings|plain": {"benchmark_dev": 126, "samples": 191}, "column|embeddings|glossary": {"benchmark_dev": 126, "samples": 191}}, "note": "Regenerate with: python -m benchmarks.calibrate"},
+ "curves": {
+  "column|keywords|plain": [[0.0, 10.2], [17.5, 10.2], [21.0, 31.0], [31.9, 31.0], [45.7, 61.0], [70.0, 79.4], [83.4, 96.4], [88.0, 96.4], [90.9, 97.0], [100.0, 97.0]],
+  "column|keywords|glossary": [[0.0, 5.5], [8.1, 5.5], [15.4, 9.4], [19.3, 10.9], [26.5, 15.3], [36.4, 53.3], [41.5, 53.3], [55.8, 75.9], [77.1, 93.4], [84.2, 96.4], [88.4, 96.4], [91.4, 97.0], [100.0, 97.0]],
+  "column|embeddings|plain": [[0.0, 11.7], [15.7, 11.7], [18.9, 30.8], [27.5, 30.8], [42.9, 57.3], [66.0, 79.4], [80.1, 97.0], [100.0, 97.0]],
+  "column|embeddings|glossary": [[0.0, 10.7], [7.2, 10.7], [12.7, 12.1], [23.8, 12.1], [31.4, 52.1], [37.5, 52.1], [50.1, 76.8], [71.2, 87.2], [80.9, 97.0], [100.0, 97.0]]
+ }
+}
