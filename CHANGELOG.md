@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-01)
 
 ### Confidence
 - **Calibrated confidence.** Column scores now pass through a curve that maps the raw score to how often a top answer with that score was actually right, so the decision labels mean what they say. There's one curve each for keyword-only and embeddings, with and without a glossary, fitted by `python -m benchmarks.calibrate` on the benchmark's development tables and the bundled samples, and shipped in `schema_compass/calibration.json`. The ranking doesn't change, reviewer approvals and rejections still pin scores, and each candidate keeps its `raw_score`. Table matches and AI review blends aren't calibrated yet.

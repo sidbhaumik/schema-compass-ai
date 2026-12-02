@@ -86,15 +86,13 @@ Open **http://127.0.0.1:8000** and stop the server with `Ctrl+C`. Next time, `cd
 No clone needed. The image runs on Intel/AMD and Apple Silicon.
 
 ```bash
-docker run -d --name schema-compass -p 127.0.0.1:8000:8000 -v compass-data:/data ghcr.io/sidbhaumik/schema-compass-ai:1.2.0
+docker run -d --name schema-compass -p 127.0.0.1:8000:8000 -v compass-data:/data ghcr.io/sidbhaumik/schema-compass-ai:1.3.0
 ```
 
 Open **http://localhost:8000**.
 - **Stay local:** `127.0.0.1:` keeps the app reachable only from your machine, which matters because single-user mode has no sign-in.
 - **Storage:** projects live in the `compass-data` volume and survive restarts and upgrades. Stop with `docker stop schema-compass`.
 - **AI review:** add `-e ANTHROPIC_API_KEY=sk-ant-...` to the command.
-
-> **Newer than the image:** project glossaries and the latest matching improvements are on `main`, and they reach the Docker image with the next release. To use them today, run from source (Option A).
 
 ## Try the samples
 
