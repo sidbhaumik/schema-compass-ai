@@ -207,14 +207,35 @@ On **Find a source**, type a target table (physical or business name), optionall
 | **Check before using** | Width, type conversions, time zones, close runner-ups and warnings from documents |
 | **How we found this** | Each step the engine took |
 | **All candidates** | The other options, ranked. You can approve one of these instead. |
+| **Decision on record** | What a reviewer already decided for this field, with the load rule, shown above the card |
 
 ### 7. Record decisions
 
-Choose **Approve this mapping**, **Reject**, or **Needs research**, and optionally add a note. Approvals pin a mapping near the top of later searches. **Decisions** lists everything and exports approved mappings as an S2T sheet, which you can upload into the next wave as a document.
+On the card, choose **Approve this mapping**, **Reject** or **Needs research**. If the suggestions are wrong, there are two more options:
+- **Use a different source…** searches every source column by name, business name, description or table, so you can map a field the tool didn't suggest.
+- **No source needed** records that the target has no source. Say how it's filled: left empty, a constant or default, a generated key, or derived from other target fields.
+
+When you approve, you can also record:
+- **How the target is filled:** direct, transformed, a code lookup, or combined from several columns.
+- **Other source columns used,** for fields built from more than one column.
+- **A load rule,** such as `TRIM(FIRST_NM) || ' ' || TRIM(LAST_NM)`. If AI review suggested a rule, it's filled in for you.
+
+Approvals pin a mapping near the top of later searches; rejections push it down.
 
 ### 8. Map many fields at once
 
-On **Bulk mapping**, pick a target table to map every column, or upload a CSV/Excel list with `target_table` and optional `target_column` (a template link is on the page; up to 5,000 columns). Both give an on-screen table and a **spreadsheet download** with the recommendation, confidence, reasons, checks and two alternatives for each field.
+On **Bulk mapping**, pick a target table to map every column, or upload a CSV/Excel list with `target_table` and optional `target_column` (a template link is on the page; up to 5,000 columns). The table shows each field's recommendation and its current status, and you can decide right there:
+- **Approve** the suggestion, choose **Other…** source, or mark **No source**, row by row.
+- **Approve all "Use this source"** accepts every high-confidence suggestion still to do, after a confirmation. Each is recorded under your name and can be changed later.
+
+The **spreadsheet download** has the recommendation, confidence, reasons, checks and two alternatives for each field, plus its recorded status, source and load rule.
+
+### 9. Track progress and export the S2T sheet
+
+**Decisions** shows, for every target table, how many fields are mapped, have no source, need research or are still to do. Select **Review** on a table to see each column's decision, source, load rule and reviewer, open any field, or download that table's mapping sheet.
+
+- **Review offline:** fill in the downloaded mapping sheet's `reviewer_status` column (Mapped, No source, Needs research or Rejected), and optionally `mapped_source_table`, `mapped_source_column`, `mapping_type`, `transformation`, `additional_sources` and `notes`. Then upload it under **Import a reviewed spreadsheet**. A Mapped row with no mapped source accepts the suggested one. Blank statuses are skipped, and rows that match the recorded decision aren't repeated.
+- **Export:** **Download S2T sheet** gives every decided field with its source, mapping type, load rule, other sources, reviewer and notes. Upload it into the next wave's project as a reference document.
 
 ## Getting good results
 
@@ -222,7 +243,7 @@ On **Bulk mapping**, pick a target table to map every column, or upload a CSV/Ex
 2. **Write a glossary** of the words that differ between the two systems (step 4).
 3. **Upload earlier S2T sheets** and relevant Slack threads or notes (step 5).
 4. **Review the top 5, not just #1.** On unfamiliar data the right answer is often second or third. "Possible source, needs research" (40–59) means about even odds, so check those fields by hand.
-5. **Approve and reject as you go.** Decisions improve later searches, and they export as the next wave's S2T sheet.
+5. **Decide as you go, including "no source".** Decisions improve later searches, show progress per table, and export as the finished S2T sheet.
 6. **Optional:** turn on [embeddings](docs/configuration.md#embeddings), which helped most together with a glossary, and [AI review with Claude](docs/configuration.md#ai-review).
 7. **Before relying on it for a program,** [measure it on 50–100 of your own fields](docs/adapt-to-your-domain.md#1-measure-it-on-your-own-fields-first).
 

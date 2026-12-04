@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Review workflow
+Analysts can now finish a mapping inside the app, not just shortlist it.
+- **Choose any source.** **Use a different source…** searches every source column by name, business name, description or table, for fields the tool didn't suggest. Candidates can be approved even when the verdict is "No reliable source".
+- **Confirm "no source".** A new decision records that a target field has no source, and how it's filled: left empty, a constant or default, a generated key, or derived in the target.
+- **Load rules.** Decisions record how the target is filled (direct, transformed, lookup or combined), other source columns used, and a load rule. AI review's suggested rule is filled in for you.
+- **Review in bulk.** The bulk mapping table shows each field's status, with **Approve**, **Other…** and **No source** on every row, and **Approve all "Use this source"**.
+- **Progress per table.** **Decisions** shows mapped, no source, needs research and to-do counts for every target table, with a column-by-column view.
+- **Spreadsheet round trip.** Mapping sheets now include each field's recorded status, source, mapping type, load rule, reviewer and notes. A reviewed sheet can be uploaded back as decisions; unchanged rows aren't repeated.
+- **S2T export.** `approved.csv` now holds one row per decided field (the current decision), with status, mapping type, load rule and other sources. Table names no longer carry the platform prefix, so the sheet is read correctly when uploaded into the next project.
+- Decisions are checked against the project's metadata, so a typo can't record a mapping to a column that doesn't exist. Existing decision logs are upgraded automatically.
+
 ## 1.3.0 (2026-12-01)
 
 ### Confidence

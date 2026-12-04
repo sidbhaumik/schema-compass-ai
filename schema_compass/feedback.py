@@ -9,17 +9,30 @@ from pathlib import Path
 from .export import safe_cell
 from .knowledge import Evidence
 
+DECISIONS = ("approved", "rejected", "needs_research", "no_source")
+# How an approved source becomes the target, and why a target with no source is still filled.
+MAPPING_TYPES = {
+    "approved": ("direct", "transformed", "lookup", "combined"),
+    "no_source": ("not_populated", "constant", "generated", "derived"),
+}
+STATUS = {"approved": "mapped", "no_source": "no_source", "needs_research": "needs_research"}
+MAX_EXTRA_SOURCES = 10
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS decisions (
     id INTEGER PRIMARY KEY,
     target_table TEXT NOT NULL, target_column TEXT NOT NULL DEFAULT '',
-    source_table TEXT NOT NULL, source_column TEXT NOT NULL DEFAULT '',
-    decision TEXT NOT NULL CHECK (decision IN ('approved', 'rejected', 'needs_research')),
+    source_table TEXT NOT NULL DEFAULT '', source_column TEXT NOT NULL DEFAULT '',
+    decision TEXT NOT NULL CHECK (decision IN ('approved', 'rejected', 'needs_research', 'no_source')),
     confidence REAL, reviewer TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    mapping_type TEXT NOT NULL DEFAULT '', transformation TEXT NOT NULL DEFAULT '',
+    extra_sources TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS decisions_pair ON decisions(target_table, target_column, source_table, source_column, id);
 """
+COLUMNS = ("id, target_table, target_column, source_table, source_column, decision, confidence, reviewer, note, "
+           "created_at")
 
 LATEST = """
 SELECT d.* FROM decisions d
@@ -29,33 +42,68 @@ WHERE d.id = (SELECT max(e.id) FROM decisions e
 """
 
 
+def display_table(table_id: str) -> str:
+    """Decisions store table ids ("SNOWFLAKE:db.schema.table"); people and S2T sheets use the name."""
+    return table_id.split(":", 1)[1] if ":" in table_id else table_id
+
+
 class FeedbackStore:
     def __init__(self, path: str | Path, on_write=None):
         self.path = Path(path)
         self.on_write = on_write
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db, db:
+            self._migrate(db)
             db.executescript(SCHEMA)
         self._cache = None
+
+    @staticmethod
+    def _migrate(db):
+        """Bring a decision log from before v1.4 up to date: allow "no_source" and add the load-rule fields."""
+        row = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='decisions'").fetchone()
+        if row is None or "no_source" in row[0]:
+            return
+        db.execute("ALTER TABLE decisions RENAME TO decisions_v1")
+        db.execute("DROP INDEX IF EXISTS decisions_pair")
+        db.executescript(SCHEMA)
+        db.execute(f"INSERT INTO decisions({COLUMNS}) SELECT {COLUMNS} FROM decisions_v1")
+        db.execute("DROP TABLE decisions_v1")
 
     def _connect(self):
         db = sqlite3.connect(self.path)
         db.row_factory = sqlite3.Row
         return db
 
-    def record(self, *, target_table: str, target_column: str | None, source_table: str,
-               source_column: str | None, decision: str, reviewer: str, note: str = "",
-               confidence: float | None = None) -> int:
+    def record(self, *, target_table: str, target_column: str | None, source_table: str = "",
+               source_column: str | None = None, decision: str, reviewer: str, note: str = "",
+               confidence: float | None = None, mapping_type: str = "", transformation: str = "",
+               extra_sources: list[str] | tuple[str, ...] = ()) -> int:
         if not reviewer.strip():
             raise ValueError("Reviewer is required.")
-        if decision not in {"approved", "rejected", "needs_research"}:
-            raise ValueError("Decision must be approved, rejected or needs_research.")
+        if decision not in DECISIONS:
+            raise ValueError("Decision must be approved, rejected, needs_research or no_source.")
+        if decision == "no_source":
+            if source_table or source_column:
+                raise ValueError("A no-source decision can't name a source.")
+        elif not source_table:
+            raise ValueError("Choose a source.")
+        mapping_type = (mapping_type or "").strip()
+        if mapping_type and mapping_type not in MAPPING_TYPES.get(decision, ()):
+            allowed = ", ".join(MAPPING_TYPES.get(decision, ())) or "none"
+            raise ValueError(f"Mapping type for {decision.replace('_', ' ')} must be one of: {allowed}.")
+        extras = [e.strip() for e in extra_sources if e and e.strip()]
+        if extras and decision != "approved":
+            raise ValueError("Additional sources only apply to an approved mapping.")
+        if len(extras) > MAX_EXTRA_SOURCES:
+            raise ValueError(f"At most {MAX_EXTRA_SOURCES} additional sources.")
         with closing(self._connect()) as db, db:
             cursor = db.execute(
-                "INSERT INTO decisions(target_table, target_column, source_table, source_column, "
-                "decision, confidence, reviewer, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (target_table, target_column or "", source_table, source_column or "", decision,
-                 confidence, reviewer.strip(), note.strip()))
+                "INSERT INTO decisions(target_table, target_column, source_table, source_column, decision, "
+                "confidence, reviewer, note, mapping_type, transformation, extra_sources) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (target_table, target_column or "", source_table or "", source_column or "", decision,
+                 confidence, reviewer.strip(), note.strip(), mapping_type, transformation.strip(),
+                 "|".join(extras)))
             self._cache = None
             review_id = cursor.lastrowid
         if self.on_write:
@@ -87,15 +135,38 @@ class FeedbackStore:
                                       f"review #{row['id']} ({row['created_at'][:10]})", row["note"]))
         return found
 
+    def field_statuses(self) -> dict[tuple[str, str], dict]:
+        """The current decision for each target field (or table), keyed by (target table id, column).
+
+        Each source pair keeps only its latest decision. Of those, rejections are ignored and the most
+        recent remaining one is the field's status: approved means "mapped", then "no_source" or
+        "needs_research". A field with only rejections, or none, has no entry (still to do)."""
+        current: dict[tuple[str, str], dict] = {}
+        for row in self.latest():
+            if row["decision"] == "rejected":
+                continue
+            key = (row["target_table"], row["target_column"])
+            if key not in current or row["id"] > current[key]["id"]:
+                current[key] = row
+        return {k: dict(v, status=STATUS[v["decision"]]) for k, v in current.items()}
+
     def export_s2t(self, path: str | Path) -> int:
-        """Write approved decisions as an S2T mapping sheet that can be re-ingested as knowledge."""
-        rows = [r for r in self.latest() if r["decision"] == "approved"]
+        """Write every settled field (mapped or confirmed as having no source) as an S2T sheet.
+
+        The sheet can be uploaded as a reference document in the next project or wave."""
+        rows = sorted((r for r in self.field_statuses().values() if r["status"] in {"mapped", "no_source"}),
+                      key=lambda r: (r["target_table"], r["target_column"]))
         with open(path, "w", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle)
-            writer.writerow(["target_table", "target_column", "source_table", "source_column",
-                             "confidence", "reviewer", "notes", "approved_at"])
+            writer.writerow(S2T_COLUMNS)
             for r in rows:
                 writer.writerow([safe_cell(v) for v in (
-                    r["target_table"], r["target_column"], r["source_table"], r["source_column"],
+                    display_table(r["target_table"]), r["target_column"], display_table(r["source_table"]),
+                    r["source_column"], r["status"], r["mapping_type"], r["transformation"],
+                    ", ".join(r["extra_sources"].split("|")) if r["extra_sources"] else "",
                     r["confidence"], r["reviewer"], r["note"], r["created_at"])])
         return len(rows)
+
+
+S2T_COLUMNS = ["target_table", "target_column", "source_table", "source_column", "status", "mapping_type",
+               "transformation", "additional_sources", "confidence", "reviewer", "notes", "decided_at"]

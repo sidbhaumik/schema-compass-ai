@@ -36,7 +36,7 @@ button:disabled{opacity:.5;cursor:not-allowed}button.sm,.btn.sm{padding:6px 11px
 .toggle{display:inline-flex;gap:8px;align-items:center;font-weight:500;font-size:.9rem;color:var(--ink);margin:0}.toggle input{width:auto}
 .examples{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
 .chip{font-size:.8rem;padding:4px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--ink);cursor:pointer;font-weight:500}
-.pill{display:inline-block;font-size:.74rem;font-weight:700;letter-spacing:.03em;padding:3px 9px;border-radius:999px;text-transform:uppercase}
+.pill{display:inline-block;white-space:nowrap;font-size:.74rem;font-weight:700;letter-spacing:.03em;padding:3px 9px;border-radius:999px;text-transform:uppercase}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}
 .decision{border-left:5px solid var(--dc);padding-left:18px}
 .decision .label{color:var(--dc);font-weight:750;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em}
@@ -86,6 +86,9 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .userchip{font-size:.8rem;color:var(--muted);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .userchip b{color:var(--ink);font-weight:600}
 .role{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 7px;border-radius:999px;background:var(--soft);color:var(--muted)}
+.recorded{border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:.9rem;overflow-wrap:anywhere}
+.recorded .pill{margin-right:4px}
+.plain{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;white-space:normal}
 .hide{display:none!important}
 @media (max-width:960px){.layout{grid-template-columns:minmax(0,1fr)}.steps-setup{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:700px){.search{grid-template-columns:minmax(0,1fr)}.cols2{grid-template-columns:minmax(0,1fr)}main{padding:16px 16px 60px}.topbar-in{padding:10px 16px}.proj select{max-width:150px}}

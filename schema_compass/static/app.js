@@ -53,7 +53,7 @@ async function loadProject() {
   if (!S.pid) { S.project = null; location.hash = "#setup"; renderSetup(); return; }
   store.set("project", S.pid);
   S.project = await api(P(""));
-  $("#findOut").innerHTML = ""; $("#bulkOut").innerHTML = "";
+  $("#findOut").innerHTML = ""; $("#bulkOut").innerHTML = ""; $("#tableProgress").innerHTML = ""; S.bulk = null; S.progressTable = null;
   ["#tTable", "#tColumn", "#mapTable"].forEach(s => $(s).value = "");
   renderExamples();
   applyRole();
@@ -91,7 +91,7 @@ $("#deleteProject").addEventListener("click", async () => {
 });
 
 /* ---------------- typeahead ---------------- */
-function typeahead(input, fetcher, onPick) {
+function typeahead(input, fetcher, onPick, fill) {
   const wrap = input.parentElement; let list = null, items = [], idx = -1, timer;
   const close = () => { list?.remove(); list = null; idx = -1; input.setAttribute("aria-expanded", "false"); };
   const render = () => {
@@ -101,7 +101,7 @@ function typeahead(input, fetcher, onPick) {
     list.addEventListener("mousedown", e => { const li = e.target.closest("li"); if (li) { e.preventDefault(); pick(+li.dataset.i); } });
     wrap.append(list); input.setAttribute("aria-expanded", "true");
   };
-  const pick = i => { input.value = items[i].value; close(); onPick && onPick(items[i]); };
+  const pick = i => { if (fill) fill(input, items[i]); else input.value = items[i].value; close(); onPick && onPick(items[i]); };
   const load = async () => { try { items = await fetcher(input.value); } catch { items = []; } idx = -1; if (document.activeElement === input) render(); };
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 120); });
   input.addEventListener("focus", load);
@@ -138,17 +138,37 @@ $("#findForm").addEventListener("submit", async e => {
 const sourceName = c => c.source_table.name + (c.source_column ? "." + c.source_column.name : "");
 function describe(item) { return [item.logical_name, item.data_type, item.length ? `length ${item.length}` : ""].filter(Boolean).map(esc).join(" · "); }
 
+const STATUS = {
+  mapped: { label: "Mapped", color: "use" }, no_source: { label: "No source", color: "no_source" },
+  needs_research: { label: "Needs research", color: "research" }, todo: { label: "To do", color: "review" },
+};
+const statusPill = s => { const x = STATUS[s] || STATUS.todo; return `<span class="pill" style="color:var(--${x.color});background:var(--${x.color}-bg)">${esc(x.label)}</span>`; };
+const TYPES = {
+  approved: [["direct", "Direct: copy as is"], ["transformed", "Transformed: cast, clean or reformat"], ["lookup", "Lookup: translate codes through a reference table"], ["combined", "Combined from several source columns"]],
+  no_source: [["not_populated", "Not populated: leave empty"], ["constant", "Constant or default value"], ["generated", "Generated key or sequence"], ["derived", "Derived from other target fields"]],
+};
+const tableName = id => String(id || "").split(":").pop();
+function recordedLine(rec) {
+  if (!rec) return "";
+  const src = rec.source_table ? `${tableName(rec.source_table)}.${rec.source_column}` : "";
+  const extra = rec.extra_sources ? ` + ${rec.extra_sources.split("|").join(", ")}` : "";
+  return `<div class="recorded">${statusPill(rec.status)} <b>Decision on record:</b> ${rec.status === "mapped" ? `from <span class="mono">${esc(src + extra)}</span>` : rec.status === "no_source" ? "no source in the source system" : `needs research${src ? ` (<span class="mono">${esc(src)}</span>)` : ""}`}${rec.mapping_type ? ` · ${esc(rec.mapping_type.replace("_", " "))}` : ""} · ${esc(rec.reviewer)}, ${esc(rec.created_at.slice(0, 10))}
+    ${rec.transformation ? `<div class="small">Load rule: <code>${esc(rec.transformation)}</code></div>` : ""}${rec.note ? `<div class="small muted">${esc(rec.note)}</div>` : ""}</div>`;
+}
+
 function renderResult(r) {
   S.result = r;
   const a = r.advice, rec = r.recommendation, t = r.target, top = r.candidates[0];
   const tItem = t.column || t.table;
   const color = DECISION_COLOR[a.decision];
-  const canDecide = top && a.decision !== "no_source" && can("reviewer");
+  const reviewer = can("reviewer");
+  const canDecide = top && a.decision !== "no_source" && reviewer;
   const sameName = (a, b) => (a || "").toLowerCase() === (b || "").toLowerCase();
   const example = (S.project?.examples || []).find(e => sameName(e.table, t.table.name) && sameName(e.column, t.column ? t.column.name : ""));
   const decision = `
   ${example ? `<div class="card small" style="padding:10px 16px"><b>Sample walkthrough:</b> ${esc(example.what)}</div>` : ""}
   <div class="card decision" style="--dc:var(--${color})">
+    ${recordedLine(r.recorded)}
     <div class="label">${esc(a.label)}</div>
     <div class="headline">${esc(a.headline)}</div>
     <div class="target-line">For <span class="mono">${esc(t.table.name)}${t.column ? "." + esc(t.column.name) : ""}</span>${describe(tItem) ? " · " + describe(tItem) : ""}${tItem.description ? ` — ${esc(tItem.description)}` : ""}</div>
@@ -160,7 +180,8 @@ function renderResult(r) {
     </div>
     ${rec.summary ? `<div class="ai"><b>AI review:</b> ${esc(rec.summary)}${rec.transformation ? `<br><b>Load rule:</b> <code>${esc(rec.transformation)}</code>` : ""}</div>` : ""}
     ${(r.warnings || []).map(w => `<div class="warnbox"><b>From your documents:</b> ${esc(w.snippet || w.summary)} <span class="muted">(${esc(w.source)})</span></div>`).join("")}
-    ${canDecide ? `<div class="actions"><button class="primary" data-decide="approved" data-rank="1">Approve this mapping</button><button data-decide="rejected" data-rank="1">Reject</button><button class="ghost" data-decide="needs_research" data-rank="1">Needs research</button></div>` : ""}
+    ${reviewer ? `<div class="actions">${canDecide ? `<button class="primary" data-decide="approved" data-rank="1">Approve this mapping</button><button data-decide="rejected" data-rank="1">Reject</button><button class="ghost" data-decide="needs_research" data-rank="1">Needs research</button>` : ""}
+      <button data-pick-source="1">${canDecide ? "Use a different source…" : "Choose the source yourself…"}</button>${t.column ? `<button class="ghost" data-decide="no_source">No source needed</button>` : ""}</div>` : ""}
     <details class="trace" style="margin-top:14px"><summary>How we found this</summary><ol class="steps">${r.trace.map(s => `<li><b>${esc(s.step)}</b><span class="muted small">${esc(s.detail)}</span></li>`).join("")}</ol></details>
   </div>`;
   const cands = r.candidates.map(c => `
@@ -173,70 +194,194 @@ function renderResult(r) {
         <ul class="list small">${c.reasons.filter(x => !c.evidence.some(e => e.summary === x)).map(x => `<li>${esc(x)}</li>`).join("")}${c.issues.map(x => `<li class="err">${esc(x)}</li>`).join("")}</ul>
         ${c.evidence.map(e => `<div class="ev ${e.strength > 0 ? "pos" : "neg"}"><b>${esc(e.kind.toUpperCase())}</b> · ${esc(e.summary)} <span class="muted">(${esc(e.source)})</span>${e.snippet ? `<q>${esc(e.snippet)}</q>` : ""}</div>`).join("")}
       </details>
-      ${c.rank > 1 && can("reviewer") ? `<div class="actions" style="margin-top:8px"><button class="sm" data-decide="approved" data-rank="${c.rank}">Approve instead</button><button class="sm ghost" data-decide="rejected" data-rank="${c.rank}">Reject</button></div>` : ""}
+      ${(c.rank > 1 || !canDecide) && reviewer ? `<div class="actions" style="margin-top:8px"><button class="sm" data-decide="approved" data-rank="${c.rank}">${c.rank > 1 ? "Approve instead" : "Approve anyway"}</button><button class="sm ghost" data-decide="rejected" data-rank="${c.rank}">Reject</button></div>` : ""}
     </div>`).join("");
   const ctx = r.context.length ? r.context.map(c => `<div class="ctx"><b>${esc(c.title)}</b><div class="muted small">${esc(c.kind)} · relevance ${(c.score * 100).toFixed(0)}%</div><pre>${esc(c.text)}</pre></div>`).join("") : `<p class="muted small">No related passages. Add S2T sheets, Slack exports or notes in Project setup to strengthen recommendations.</p>`;
   $("#findOut").innerHTML = `<div class="layout"><div>${decision}<div class="card"><h2>All candidates</h2>${cands || '<div class="empty">No candidates.</div>'}</div></div><aside class="card"><h2>Related team knowledge</h2>${ctx}</aside></div>`;
 }
 
 /* ---------------- decisions ---------------- */
+// pending: { decision, target: {table, column}, source: {table, column} | null, score, rule, after }
 let pending = null;
-$("#findOut").addEventListener("click", e => {
-  const b = e.target.closest("[data-decide]"); if (!b || !S.result) return;
-  const c = S.result.candidates.find(x => x.rank === +b.dataset.rank);
-  pending = { decision: b.dataset.decide, c };
-  $("#dlgTitle").textContent = { approved: "Approve mapping", rejected: "Reject mapping", needs_research: "Mark as needs research" }[pending.decision];
-  const t = S.result.target;
-  $("#dlgPair").textContent = `${t.table.name}${t.column ? "." + t.column.name : ""}  ←  ${sourceName(c)}`;
+function openDecision(p) {
+  pending = p;
+  const d = p.decision, withRule = d === "approved" || d === "no_source";
+  $("#dlgTitle").textContent = { approved: "Approve mapping", rejected: "Reject mapping", needs_research: "Mark as needs research", no_source: "Confirm there's no source" }[d];
+  $("#dlgPair").textContent = `${tableName(p.target.table)}${p.target.column ? "." + p.target.column : ""}  ←  ${p.source ? tableName(p.source.table) + (p.source.column ? "." + p.source.column : "") : "(no source)"}`;
+  $("#ruleWrap").classList.toggle("hide", !withRule);
+  $("#extraWrap").classList.toggle("hide", d !== "approved" || !p.target.column);
+  if (withRule) {
+    $("#mapType").innerHTML = `<option value="">Not specified</option>` + TYPES[d].map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("");
+    $("#mapType").value = d === "approved" && p.rule ? "transformed" : "";
+    $("#ruleLabel").firstChild.textContent = d === "no_source" ? "Value or rule " : "Load rule ";
+    $("#rule").placeholder = d === "no_source" ? "e.g. NULL, 'USD', or how the value is derived" : "e.g. TRIM(FIRST_NM) || ' ' || TRIM(LAST_NM)";
+  }
+  $("#rule").value = p.rule || ""; $("#extraSrc").value = "";
   $("#whoWrap").classList.toggle("hide", !!S.config.user);
   $("#who").value = store.get("reviewer") || ""; $("#who").required = !S.config.user; $("#why").value = "";
   $("#decisionDlg").showModal();
-});
+}
+async function postDecision(body) {
+  return api(P("/feedback"), { method: "POST", body: JSON.stringify({ reviewer: S.config.user || store.get("reviewer") || "", ...body }) });
+}
+$("#mapType").addEventListener("change", e => { if (e.target.value === "combined") $("#extraSrc").focus(); });
+typeahead($("#extraSrc"), q => { const last = q.split(",").pop().trim(); return last.length > 1 ? api(P(`/sources?q=${encodeURIComponent(last)}&limit=8`)) : Promise.resolve([]); },
+  null, (input, item) => { const parts = input.value.split(","); parts[parts.length - 1] = " " + item.value; input.value = parts.join(",").replace(/^\s+/, "") + ", "; });
 $("#decisionDlg").addEventListener("close", async () => {
   if ($("#decisionDlg").returnValue !== "ok" || !pending) return;
   if (!S.config.user) store.set("reviewer", $("#who").value);
-  const t = S.result.target, c = pending.c;
+  const p = pending, d = p.decision, withRule = d === "approved" || d === "no_source";
   try {
-    await api(P("/feedback"), { method: "POST", body: JSON.stringify({ target_table: t.table.id, target_column: t.column ? t.column.name : null, source_table: c.source_table.id, source_column: c.source_column ? c.source_column.name : null, decision: pending.decision, reviewer: $("#who").value, note: $("#why").value, confidence: c.score }) });
-    toast("Decision saved."); $("#findForm").requestSubmit();
+    await postDecision({ target_table: p.target.table, target_column: p.target.column || null,
+      source_table: p.source ? p.source.table : "", source_column: p.source ? p.source.column || null : null,
+      decision: d, reviewer: $("#who").value, note: $("#why").value, confidence: p.score ?? null,
+      mapping_type: withRule ? $("#mapType").value : "", transformation: withRule ? $("#rule").value : "",
+      extra_sources: d === "approved" ? $("#extraSrc").value.split(",").map(x => x.trim()).filter(Boolean) : [] });
+    toast("Decision saved."); p.after && p.after();
   } catch (err) { toast(err.message); }
 });
+const refind = () => $("#findForm").requestSubmit();
+$("#findOut").addEventListener("click", e => {
+  if (!S.result) return;
+  const t = S.result.target, target = { table: t.table.id, column: t.column ? t.column.name : null };
+  if (e.target.closest("[data-pick-source]")) { pickSource(target, refind); return; }
+  const b = e.target.closest("[data-decide]"); if (!b) return;
+  if (b.dataset.decide === "no_source") { openDecision({ decision: "no_source", target, source: null, after: refind }); return; }
+  const c = S.result.candidates.find(x => x.rank === +b.dataset.rank);
+  const rule = c.rank === 1 ? S.result.recommendation.transformation : "";
+  openDecision({ decision: b.dataset.decide, target, score: c.score, rule, after: refind,
+    source: { table: c.source_table.id, column: c.source_column ? c.source_column.name : null } });
+});
 
-async function loadReviews() {
-  if (!S.project?.ready) { $("#reviewOut").innerHTML = `<div class="empty">Finish project setup first.</div>`; return; }
-  const rows = await api(P("/feedback"));
-  const latest = {}; rows.slice().reverse().forEach(r => latest[[r.target_table, r.target_column, r.source_table, r.source_column].join("|")] = r.decision);
-  const n = d => Object.values(latest).filter(x => x === d).length;
-  $("#decisionKpis").innerHTML = [["Approved", n("approved")], ["Rejected", n("rejected")], ["Needs research", n("needs_research")]].map(([k, v]) => `<div class="kpi"><b>${v}</b>${k}</div>`).join("");
-  $("#approvedCsv").href = P("/approved.csv");
-  $("#reviewOut").innerHTML = rows.length ? `<table class="grid"><thead><tr><th>When</th><th>Target</th><th>Source</th><th>Decision</th><th>By</th><th>Note</th></tr></thead><tbody>${rows.map(r => `<tr><td class="muted">${esc(r.created_at.slice(0, 16).replace("T", " "))}</td><td class="mono">${esc(r.target_table.split(":").pop())}${r.target_column ? "." + esc(r.target_column) : ""}</td><td class="mono">${esc(r.source_table.split(":").pop())}${r.source_column ? "." + esc(r.source_column) : ""}</td><td><span class="pill" style="color:var(--${r.decision === "approved" ? "use" : r.decision === "rejected" ? "research" : "no_source"});background:var(--${r.decision === "approved" ? "use" : r.decision === "rejected" ? "research" : "no_source"}-bg)">${esc(r.decision.replace("_", " "))}</span></td><td>${esc(r.reviewer)}</td><td class="muted">${esc(r.note)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No decisions yet. Approve or reject recommendations on the Find a source page.</div>`;
+/* manual source choice */
+let srcPick = null, srcTarget = null, srcAfter = null;
+function pickSource(target, after) {
+  srcTarget = target; srcAfter = after; srcPick = null;
+  $("#srcPair").textContent = `Target: ${tableName(target.table)}${target.column ? "." + target.column : ""}`;
+  $("#srcSearch").value = ""; $("#srcOk").disabled = true;
+  $("#srcPicked").textContent = "Type at least two letters, then pick a column.";
+  $("#sourceDlg").showModal(); $("#srcSearch").focus();
 }
+typeahead($("#srcSearch"), q => q.trim().length > 1 ? api(P(`/sources?q=${encodeURIComponent(q)}`)) : Promise.resolve([]), item => {
+  srcPick = item; $("#srcOk").disabled = false;
+  $("#srcPicked").innerHTML = `<b class="mono">${esc(item.value)}</b>${item.label ? ` · ${esc(item.label)}` : ""}${item.detail ? ` · ${esc(item.detail)}` : ""}${item.description ? `<br>${esc(item.description)}` : ""}`;
+});
+$("#sourceDlg").addEventListener("close", () => {
+  if ($("#sourceDlg").returnValue !== "ok" || !srcPick) return;
+  openDecision({ decision: "approved", target: srcTarget, source: { table: srcPick.table_id, column: srcPick.column }, after: srcAfter });
+});
+
+/* ---------------- progress and decision history ---------------- */
+async function loadReviews() {
+  if (!S.project?.ready) { $("#progressOut").innerHTML = `<div class="empty">Finish project setup first.</div>`; $("#reviewOut").innerHTML = ""; $("#tableProgress").innerHTML = ""; return; }
+  $("#importCard").classList.toggle("hide", !can("reviewer"));
+  $("#approvedCsv").href = P("/approved.csv");
+  const [tables, rows] = await Promise.all([api(P("/progress")), api(P("/feedback"))]);
+  const sum = k => tables.reduce((n, t) => n + t[k], 0);
+  const total = sum("columns");
+  $("#decisionKpis").innerHTML = [["Target fields", total], ["Mapped", sum("mapped")], ["No source", sum("no_source")], ["Needs research", sum("needs_research")], ["To do", sum("todo")]].map(([k, v]) => `<div class="kpi"><b>${v}</b>${k}</div>`).join("")
+    + `<div class="kpi"><b>${total ? Math.round(100 * sum("done") / total) : 0}%</b>Done</div>`;
+  $("#progressOut").innerHTML = `<table class="grid"><thead><tr><th>Target table</th><th class="num">Fields</th><th style="min-width:160px">Done</th><th class="num">Mapped</th><th class="num">No source</th><th class="num">Research</th><th class="num">To do</th><th></th></tr></thead><tbody>${tables.map(t => `<tr>
+    <td class="mono">${esc(t.table)}${t.logical_name ? `<div class="muted small plain">${esc(t.logical_name)}</div>` : ""}</td><td class="num">${t.columns}</td>
+    <td><div class="bar" style="margin:4px 0"><span style="width:${t.columns ? 100 * t.done / t.columns : 0}%"></span></div><span class="small muted">${t.done} of ${t.columns}</span></td>
+    <td class="num">${t.mapped}</td><td class="num">${t.no_source}</td><td class="num">${t.needs_research}</td><td class="num">${t.todo}</td>
+    <td><button class="sm" data-progress="${esc(t.table)}">Review</button></td></tr>`).join("")}</tbody></table>`;
+  $("#reviewOut").innerHTML = rows.length ? `<table class="grid"><thead><tr><th>When</th><th>Target</th><th>Source</th><th>Decision</th><th>Load rule</th><th>By</th><th>Note</th></tr></thead><tbody>${rows.map(r => `<tr><td class="muted">${esc(r.created_at.slice(0, 16).replace("T", " "))}</td><td class="mono">${esc(tableName(r.target_table))}${r.target_column ? "." + esc(r.target_column) : ""}</td><td class="mono">${r.source_table ? esc(tableName(r.source_table)) + (r.source_column ? "." + esc(r.source_column) : "") : "—"}${r.extra_sources ? `<div class="muted small">+ ${esc(r.extra_sources.split("|").join(", "))}</div>` : ""}</td><td>${r.decision === "rejected" ? `<span class="pill" style="color:var(--research);background:var(--research-bg)">Rejected</span>` : statusPill({ approved: "mapped" }[r.decision] || r.decision)}</td><td class="small"><code>${esc(r.transformation || "")}</code></td><td>${esc(r.reviewer)}</td><td class="muted">${esc(r.note)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No decisions yet.</div>`;
+  if (S.progressTable) showTableProgress(S.progressTable);
+}
+async function showTableProgress(name) {
+  S.progressTable = name;
+  let r; try { r = await api(P(`/progress?table=${encodeURIComponent(name)}`)); } catch (err) { $("#tableProgress").innerHTML = ""; S.progressTable = null; return; }
+  const reviewer = can("reviewer");
+  $("#tableProgress").innerHTML = `<div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0" class="mono">${esc(r.table.name)}</h2><span class="spacer"></span>
+    ${reviewer ? `<button class="sm" data-map-table="${esc(r.table.name)}">Review the open fields in bulk</button>` : ""}<a class="btn sm" href="${P(`/map-table.csv?table=${encodeURIComponent(r.table.id)}`)}">Download mapping sheet</a><button class="sm ghost" data-close-progress>Close</button></div>
+    <div class="scroll"><table class="grid"><thead><tr><th>Target column</th><th>Status</th><th>Source</th><th>How</th><th>Load rule</th><th>By</th><th></th></tr></thead><tbody>${r.columns.map(c => `<tr>
+      <td class="mono"><b>${esc(c.column)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div></td>
+      <td>${statusPill(c.status)}</td><td class="mono">${esc(c.source || "—")}${c.extra_sources.length ? `<div class="muted small">+ ${esc(c.extra_sources.join(", "))}</div>` : ""}</td>
+      <td class="small">${esc((c.mapping_type || "").replace("_", " "))}</td><td class="small" style="max-width:280px"><code>${esc(c.transformation)}</code>${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}</td>
+      <td class="small muted">${esc(c.reviewer)}${c.decided_at ? `<br>${esc(c.decided_at.slice(0, 10))}` : ""}</td>
+      <td><button class="sm" data-open-t="${esc(r.table.name)}" data-open-c="${esc(c.column)}">Open</button></td></tr>`).join("")}</tbody></table></div></div>`;
+}
+$("#progressOut").addEventListener("click", e => { const b = e.target.closest("[data-progress]"); if (b) { showTableProgress(b.dataset.progress).then(() => $("#tableProgress").scrollIntoView({ behavior: "smooth" })); } });
+$("#tableProgress").addEventListener("click", e => {
+  if (e.target.closest("[data-close-progress]")) { S.progressTable = null; $("#tableProgress").innerHTML = ""; return; }
+  const m = e.target.closest("[data-map-table]"); if (m) { $("#mapTable").value = m.dataset.mapTable; location.hash = "#bulk"; $("#mapBtn").click(); return; }
+  openField(e);
+});
+function openField(e) {
+  const b = e.target.closest("[data-open-t]"); if (!b) return false;
+  $("#tTable").value = b.dataset.openT; $("#tColumn").value = b.dataset.openC; location.hash = "#find"; $("#findForm").requestSubmit(); return true;
+}
+async function importReview(file) {
+  if (!file) return;
+  $("#importMsg").textContent = `Reading ${file.name}…`;
+  const fd = new FormData(); fd.append("file", file);
+  try {
+    const r = await api(P("/decisions/import"), { method: "POST", body: fd });
+    $("#importMsg").innerHTML = `Saved ${plural(r.saved, "decision")}; skipped ${plural(r.skipped, "row")} with no status or no change.`
+      + (r.error_count ? `<div class="warnbox">${plural(r.error_count, "row")} not imported: ${r.errors.slice(0, 8).map(x => esc(`row ${x.row}: ${x.error}`)).join("; ")}${r.error_count > 8 ? "…" : ""}</div>` : "");
+    loadReviews();
+  } catch (err) { $("#importMsg").innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+}
+$("#importFile").addEventListener("change", e => importReview(e.target.files[0]));
 
 /* ---------------- bulk ---------------- */
-function bulkTable(rows, title, csvHref, counts, errors = []) {
+const RECORDED = { Mapped: "mapped", "No source": "no_source", "Needs research": "needs_research" };
+function bulkTable() {
+  const B = S.bulk, rows = B.rows, reviewer = can("reviewer");
   const pill = d => { const k = { "Use this source": "use", "Likely source, confirm before using": "review", "Possible source, needs research": "research" }[d] || "no_source"; return `<span class="pill" style="color:var(--${k});background:var(--${k}-bg)">${esc({ use: "Use", review: "Confirm", research: "Research", no_source: "No source" }[k])}</span>`; };
-  return `<div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">${title}</h2><span class="spacer"></span><a class="btn sm primary" href="${csvHref}">Download spreadsheet (CSV)</a></div>
-    <div class="kpis">${Object.entries(counts).map(([k, v]) => `<div class="kpi"><b>${v}</b>${esc(k)}</div>`).join("")}</div>
-    ${errors.length ? `<div class="warnbox">${errors.length} row(s) skipped: ${errors.slice(0, 5).map(e => esc(`${e.table}${e.column ? "." + e.column : ""} (${e.error})`)).join("; ")}</div>` : ""}
-    <div class="scroll"><table class="grid"><thead><tr><th>Target</th><th>Recommended source</th><th>Confidence</th><th>Decision</th><th>Check before using</th><th></th></tr></thead><tbody>${rows.map(r => `<tr>
+  const open = rows.filter(r => r.status === "todo" && r.decision === "Use this source" && r.suggested_source_column);
+  const counts = {}; rows.forEach(r => counts[STATUS[r.status].label] = (counts[STATUS[r.status].label] || 0) + 1);
+  return `<div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">${B.title}</h2><span class="spacer"></span>
+      ${reviewer && open.length ? `<button class="sm" data-approve-all>Approve all ${open.length} “Use this source”</button>` : ""}<a class="btn sm primary" href="${B.csv}">Download spreadsheet (CSV)</a></div>
+    <div class="kpis">${Object.entries(B.counts).map(([k, v]) => `<div class="kpi"><b>${v}</b>${esc(k)}</div>`).join("")}<span class="spacer"></span>${Object.entries(counts).map(([k, v]) => `<div class="kpi"><b>${v}</b>${esc(k)}</div>`).join("")}</div>
+    ${B.errors.length ? `<div class="warnbox">${B.errors.length} row(s) skipped: ${B.errors.slice(0, 5).map(e => esc(`${e.table}${e.column ? "." + e.column : ""} (${e.error})`)).join("; ")}</div>` : ""}
+    <div class="scroll"><table class="grid"><thead><tr><th>Target</th><th>Recommended source</th><th>Confidence</th><th>Recommendation</th><th>Status</th><th>Check before using</th><th></th></tr></thead><tbody>${rows.map((r, i) => `<tr>
       <td class="mono">${esc(r.target_table.split(".").pop())}.<b>${esc(r.target_column)}</b><div class="muted small">${esc(r.target_datatype)}</div></td>
       <td class="mono">${r.suggested_source_table ? esc(r.suggested_source_table.split(".").pop()) + ".<b>" + esc(r.suggested_source_column) + "</b>" : "—"}<div class="muted small">${esc(r.source_business_name)}</div></td>
       <td class="num">${Math.round(r.confidence)}</td><td>${pill(r.decision)}</td>
-      <td class="small muted" style="min-width:220px">${esc(r.checks_before_use.split(" | ")[0] || "")}</td>
-      <td><button class="sm" data-open-t="${esc(r.target_table)}" data-open-c="${esc(r.target_column)}">Open</button></td></tr>`).join("")}</tbody></table></div></div>`;
+      <td>${statusPill(r.status)}${r.mapped ? `<div class="mono small muted">${esc(r.mapped)}</div>` : ""}</td>
+      <td class="small muted" style="min-width:200px">${esc(r.checks_before_use.split(" | ")[0] || "")}</td>
+      <td style="white-space:nowrap">${reviewer && r.status === "todo" && r.suggested_source_column ? `<button class="sm primary" data-row-approve="${i}">Approve</button> ` : ""}${reviewer && r.status === "todo" ? `<button class="sm" data-row-pick="${i}">Other…</button> <button class="sm ghost" data-row-none="${i}">No source</button> ` : ""}<button class="sm ghost" data-open-t="${esc(r.target_table)}" data-open-c="${esc(r.target_column)}">Open</button></td></tr>`).join("")}</tbody></table></div></div>`;
 }
-$("#bulkOut").addEventListener("click", e => {
-  const b = e.target.closest("[data-open-t]"); if (!b) return;
-  $("#tTable").value = b.dataset.openT; $("#tColumn").value = b.dataset.openC; location.hash = "#find"; $("#findForm").requestSubmit();
+function showBulk(rows, title, csv, counts, errors = []) {
+  S.bulk = { rows: rows.map(r => ({ ...r, status: r.status || RECORDED[r.reviewer_status] || "todo", mapped: r.mapped || (r.mapped_source_table ? `${r.mapped_source_table.split(".").pop()}.${r.mapped_source_column}` : "") })), title, csv, counts, errors };
+  $("#bulkOut").innerHTML = bulkTable();
+}
+const rowTarget = r => ({ table: r.target_table, column: r.target_column });
+function markRow(i, status, mapped = "") { Object.assign(S.bulk.rows[i], { status, mapped }); $("#bulkOut").innerHTML = bulkTable(); }
+$("#bulkOut").addEventListener("click", async e => {
+  if (openField(e)) return;
+  const B = S.bulk; if (!B) return;
+  const ap = e.target.closest("[data-row-approve]"), pk = e.target.closest("[data-row-pick]"), no = e.target.closest("[data-row-none]");
+  if (ap) {
+    const i = +ap.dataset.rowApprove, r = B.rows[i];
+    openDecision({ decision: "approved", target: rowTarget(r), score: r.confidence, source: { table: r.suggested_source_table, column: r.suggested_source_column },
+      after: () => markRow(i, "mapped", `${r.suggested_source_table.split(".").pop()}.${r.suggested_source_column}`) });
+  } else if (pk) {
+    const i = +pk.dataset.rowPick; pickSource(rowTarget(B.rows[i]), () => markRow(i, "mapped", srcPick ? srcPick.value.split(".").slice(-2).join(".") : ""));
+  } else if (no) {
+    const i = +no.dataset.rowNone; openDecision({ decision: "no_source", target: rowTarget(B.rows[i]), source: null, after: () => markRow(i, "no_source") });
+  } else if (e.target.closest("[data-approve-all]")) {
+    const open = B.rows.map((r, i) => [r, i]).filter(([r]) => r.status === "todo" && r.decision === "Use this source" && r.suggested_source_column);
+    if (!confirm(`Approve ${plural(open.length, "suggested mapping")} labeled “Use this source”? Each is recorded under your name and can be changed later.`)) return;
+    try {
+      await api(P("/feedback/batch"), { method: "POST", body: JSON.stringify({ decisions: open.map(([r]) => ({ target_table: r.target_table, target_column: r.target_column, source_table: r.suggested_source_table, source_column: r.suggested_source_column, decision: "approved", confidence: r.confidence, mapping_type: "direct", reviewer: S.config.user || store.get("reviewer") || "bulk review", note: "Approved in bulk from “Use this source”." })) }) });
+      open.forEach(([r, i]) => Object.assign(B.rows[i], { status: "mapped", mapped: `${r.suggested_source_table.split(".").pop()}.${r.suggested_source_column}` }));
+      $("#bulkOut").innerHTML = bulkTable(); toast(`Approved ${plural(open.length, "mapping")}.`);
+    } catch (err) { toast(err.message); }
+  }
 });
 $("#mapBtn").addEventListener("click", async () => {
   if (!$("#mapTable").value) { $("#mapTable").focus(); return; }
   busy($("#bulkOut"), "Mapping every column…");
   try {
     const r = await api(P("/map-table"), { method: "POST", body: JSON.stringify({ table: $("#mapTable").value }) });
-    const rows = r.columns.map(c => { const top = c.advice.decision !== "no_source" ? c.candidates[0] : null; return { target_table: c.target.table.name, target_column: c.target.column.name, target_datatype: c.target.column.data_type || "", decision: c.advice.label, confidence: c.recommendation.confidence, suggested_source_table: top ? top.source_table.name : "", suggested_source_column: top ? top.source_column.name : "", source_business_name: top ? top.source_column.logical_name || "" : "", checks_before_use: c.advice.checks.join(" | ") }; });
+    const prog = await api(P(`/progress?table=${encodeURIComponent(r.target.id)}`));
+    const rec = Object.fromEntries(prog.columns.map(c => [c.column, c]));
+    const rows = r.columns.map(c => { const top = c.advice.decision !== "no_source" ? c.candidates[0] : null, p = rec[c.target.column.name] || {}; return { target_table: c.target.table.name, target_column: c.target.column.name, target_datatype: c.target.column.data_type || "", decision: c.advice.label, confidence: c.recommendation.confidence, suggested_source_table: top ? top.source_table.name : "", suggested_source_column: top ? top.source_column.name : "", source_business_name: top ? top.source_column.logical_name || "" : "", checks_before_use: c.advice.checks.join(" | "), status: p.status || "todo", mapped: p.source ? p.source.split(".").slice(-2).join(".") : "" }; });
     const counts = {}; rows.forEach(x => counts[x.decision] = (counts[x.decision] || 0) + 1);
-    $("#bulkOut").innerHTML = bulkTable(rows, `${esc(r.target.name)} ← ${esc(r.table.candidates[0]?.source_table.name || "no table match")}`, P(`/map-table.csv?table=${encodeURIComponent(r.target.id)}`), counts);
+    showBulk(rows, `${esc(r.target.name)} ← ${esc(r.table.candidates[0]?.source_table.name || "no table match")}`, P(`/map-table.csv?table=${encodeURIComponent(r.target.id)}`), counts);
   } catch (err) { $("#bulkOut").innerHTML = `<div class="card err">${esc(err.message)}</div>`; }
 });
 async function runBulk(file) {
@@ -245,7 +390,7 @@ async function runBulk(file) {
   const fd = new FormData(); fd.append("file", file); fd.append("rerank", $("#bulkAi").checked);
   try {
     const r = await api(P("/bulk"), { method: "POST", body: fd });
-    $("#bulkOut").innerHTML = bulkTable(r.rows, `${r.rows.length} fields from ${esc(file.name)}`, P(`/exports/${r.export}.csv`), r.counts, r.errors);
+    showBulk(r.rows, `${r.rows.length} fields from ${esc(file.name)}`, P(`/exports/${r.export}.csv`), r.counts, r.errors);
   } catch (err) { $("#bulkOut").innerHTML = `<div class="card err">${esc(err.message)}</div>`; }
 }
 $("#bulkFile").addEventListener("change", e => runBulk(e.target.files[0]));
@@ -255,6 +400,7 @@ function dropzone(el, onFile) {
   el.addEventListener("drop", e => { e.preventDefault(); el.classList.remove("over"); onFile(e.dataTransfer.files[0]); });
 }
 dropzone($("#bulkDrop"), runBulk);
+dropzone($("#importDrop"), importReview);
 $("#templateLink").addEventListener("click", e => {
   e.preventDefault();
   const blob = new Blob(["target_table,target_column\nmy_catalog.sales.orders,order_total_amount\nmy_catalog.sales.orders,\n"], { type: "text/csv" });
