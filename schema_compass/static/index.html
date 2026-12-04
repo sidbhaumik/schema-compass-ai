@@ -62,10 +62,17 @@
 
 <!-- REVIEWS -->
 <section data-view="reviews" class="hide">
-  <h1>Decisions</h1>
-  <p class="lead">Every approval or rejection is recorded here. Approved mappings rank first in future searches and can be exported as an S2T sheet.</p>
-  <div class="card"><div class="row" style="margin-bottom:10px"><div class="kpis" id="decisionKpis"></div><span class="spacer"></span><a class="btn sm" id="approvedCsv">Download approved mappings</a></div>
-    <div class="scroll" id="reviewOut"></div></div>
+  <h1>Progress and decisions</h1>
+  <p class="lead">See how far each target table is mapped, finish the remaining fields, and export the finished S2T sheet. Approved mappings rank first in future searches.</p>
+  <div class="card"><div class="row" style="margin-bottom:4px"><h2 style="margin:0">Mapping progress</h2><span class="spacer"></span><a class="btn sm primary" id="approvedCsv">Download S2T sheet (all decided fields)</a></div>
+    <div class="kpis" id="decisionKpis"></div>
+    <div class="scroll" id="progressOut"></div></div>
+  <div id="tableProgress"></div>
+  <div class="card" id="importCard"><h2>Import a reviewed spreadsheet</h2>
+    <p class="muted small" style="margin-top:0">Download a table's mapping sheet, fill in <code>reviewer_status</code> (Mapped, No source, Needs research or Rejected) and optionally <code>mapped_source_table</code>, <code>mapped_source_column</code>, <code>transformation</code> and <code>notes</code>, then drop it here. Blank statuses are skipped, and rows that match the recorded decision aren't repeated.</p>
+    <div class="drop" id="importDrop">Drop a CSV or Excel file here or <label for="importFile" style="display:inline;color:var(--accent);cursor:pointer;font-size:inherit">browse</label><input type="file" id="importFile" accept=".csv,.xlsx" class="hide"></div>
+    <div class="small" id="importMsg"></div></div>
+  <details class="card more"><summary>Decision history</summary><div class="scroll" id="reviewOut" style="margin-top:10px"></div></details>
 </section>
 
 <!-- SETUP -->
@@ -95,14 +102,31 @@
 </section>
 </main>
 
-<dialog id="decisionDlg">
+<dialog id="decisionDlg" style="max-width:560px">
   <form method="dialog">
     <h2 id="dlgTitle">Record decision</h2>
     <p class="mono small muted" id="dlgPair"></p>
     <div id="whoWrap"><label for="who">Your name</label><input id="who" autocomplete="name"></div>
+    <div id="ruleWrap">
+      <label for="mapType" style="margin-top:10px" id="mapTypeLabel">How the target is filled</label><select id="mapType"></select>
+      <div id="extraWrap"><label for="extraSrc" style="margin-top:10px">Other source columns used <span style="font-weight:400">(optional, comma-separated <code>table.column</code>)</span></label>
+        <div class="ta"><input id="extraSrc" placeholder="e.g. CUST_MSTR.LAST_NM" role="combobox" aria-expanded="false"></div></div>
+      <label for="rule" style="margin-top:10px" id="ruleLabel">Load rule <span style="font-weight:400">(optional)</span></label>
+      <textarea id="rule" rows="3" class="mono" placeholder="e.g. TRIM(FIRST_NM) || ' ' || TRIM(LAST_NM)"></textarea>
+    </div>
     <label for="why" style="margin-top:10px">Note <span style="font-weight:400">(optional)</span></label>
     <textarea id="why" rows="3" placeholder="What confirmed it, or why it is wrong"></textarea>
     <div class="actions" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok" id="dlgOk">Save</button></div>
+  </form>
+</dialog>
+<dialog id="sourceDlg" style="max-width:640px">
+  <form method="dialog">
+    <h2>Choose the source yourself</h2>
+    <p class="mono small muted" id="srcPair"></p>
+    <label for="srcSearch">Search source columns</label>
+    <div class="ta"><input id="srcSearch" placeholder="Column, business name, description or table" role="combobox" aria-expanded="false" autocomplete="off"></div>
+    <div class="small muted" id="srcPicked" style="margin-top:8px">Type at least two letters, then pick a column.</div>
+    <div class="actions" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok" id="srcOk" disabled>Next</button></div>
   </form>
 </dialog>
 <dialog id="projectDlg" style="max-width:680px">

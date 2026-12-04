@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from . import __version__
 from .export import bulk_requests, result_row, to_csv
+from .feedback import MAX_EXTRA_SOURCES
 from .security import AuthConfig, Principal, RateLimiter, SecurityMiddleware, require, role_for
 from .workspace import Project, Workspace, list_samples, read_table_file
 
@@ -28,6 +29,18 @@ class ProjectRequest(BaseModel):
     description: str = Field(default="", max_length=500)
 
 
+MAX_BATCH = 500          # decisions per batch request
+MAX_IMPORT_ROWS = 5000   # rows per imported review sheet
+DECISION_WORDS = {  # what reviewers type in a status column
+    "approved": "approved", "approve": "approved", "mapped": "approved", "yes": "approved", "y": "approved",
+    "accept": "approved", "accepted": "approved", "ok": "approved", "confirmed": "approved",
+    "rejected": "rejected", "reject": "rejected", "no": "rejected", "wrong": "rejected",
+    "no source": "no_source", "no_source": "no_source", "none": "no_source", "n/a": "no_source",
+    "not applicable": "no_source", "needs research": "needs_research", "needs_research": "needs_research",
+    "research": "needs_research", "tbd": "needs_research", "todo": "needs_research", "to do": "",
+}
+
+
 class MatchRequest(BaseModel):
     table: str
     column: str | None = None
@@ -37,14 +50,21 @@ class MatchRequest(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    target_table: str
-    target_column: str | None = None
-    source_table: str
-    source_column: str | None = None
+    target_table: str = Field(max_length=500)
+    target_column: str | None = Field(default=None, max_length=300)
+    source_table: str = Field(default="", max_length=500)
+    source_column: str | None = Field(default=None, max_length=300)
     decision: str
     reviewer: str = Field(default="", max_length=120)
     note: str = Field(default="", max_length=2000)
     confidence: float | None = None
+    mapping_type: str = Field(default="", max_length=40)
+    transformation: str = Field(default="", max_length=4000)
+    extra_sources: list[str] = Field(default_factory=list, max_length=MAX_EXTRA_SOURCES)
+
+
+class FeedbackBatch(BaseModel):
+    decisions: list[FeedbackRequest] = Field(max_length=MAX_BATCH)
 
 
 class MemberRequest(BaseModel):
@@ -114,6 +134,62 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             if field is None:
                 raise HTTPException(404, f"Column '{column}' is not in {target.name}.")
         return target, field
+
+    def source_ref(e, table: str, column: str | None) -> tuple:
+        """Resolve a source table (id or name) and optional column, or raise a 400 naming the problem."""
+        try:
+            source = e.source.find_table(table)
+        except ValueError as error:
+            raise HTTPException(400, f"Source: {error}")
+        field = None
+        if column and column.strip():
+            field = source.column(column)
+            if field is None:
+                raise HTTPException(400, f"Source column '{column}' is not in {source.name}.")
+        return source, field
+
+    def checked_decision(e, body: FeedbackRequest, user: Principal) -> dict:
+        """Validate a decision against the project's metadata and store tables by id, columns by name."""
+        data = body.model_dump()
+        try:
+            target, field = resolve(e, body.target_table, body.target_column)
+        except HTTPException as error:
+            raise HTTPException(400, f"Target: {error.detail}")
+        data.update(target_table=target.id, target_column=field.name if field else None)
+        if body.source_table.strip():
+            source, column = source_ref(e, body.source_table, body.source_column)
+            if field is not None and column is None:
+                raise HTTPException(400, "Choose a source column for a target column.")
+            data.update(source_table=source.id, source_column=column.name if column else None)
+        else:
+            data.update(source_table="", source_column=None)
+        extras = []
+        for ref in body.extra_sources:
+            ref = ref.strip()
+            if not ref:
+                continue
+            table, _, column = ref.rpartition(".")
+            if not table:
+                raise HTTPException(400, f"Additional source '{ref}' should be table.column.")
+            source, col = source_ref(e, table, column)
+            extras.append(f"{source.name}.{col.name}")
+        data["extra_sources"] = extras
+        if not user.is_local:  # behind sign-in, decisions are always recorded under the signed-in user
+            data["reviewer"] = user.email
+        return data
+
+    def save_decision(e, p: Project, data: dict) -> int:
+        try:
+            review_id = e.feedback.record(**data)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        p.audit(data["reviewer"], "decision_recorded", decision=data["decision"],
+                target=f"{data['target_table']}.{data['target_column'] or ''}".rstrip("."),
+                source=f"{data['source_table']}.{data['source_column'] or ''}".rstrip(".") or "(none)")
+        return review_id
+
+    def recorded_for(e, target, field) -> dict | None:
+        return e.feedback.field_statuses().get((target.id, field.name if field else ""))
 
     def need_ai(rerank: bool, user: Principal | None = None, role: str | None = None):
         if not rerank:
@@ -337,8 +413,69 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         e = engine(p)
         target, field = resolve(e, body.table, body.column, body.platform)
         if field is None:
-            return e.match_table(target, k=body.k, rerank=body.rerank)
-        return e.match_column(target, field, k=body.k, rerank=body.rerank)
+            result = e.match_table(target, k=body.k, rerank=body.rerank)
+        else:
+            result = e.match_column(target, field, k=body.k, rerank=body.rerank)
+        result["recorded"] = recorded_for(e, target, field)
+        return result
+
+    @app.get("/api/projects/{pid}/sources")
+    def search_sources(pid: str, request: Request, q: str = "", limit: int = 20):
+        """Search source columns by name, business name, description or table, for a manual mapping."""
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        terms = [t for t in re.split(r"[\s.]+", q.casefold().strip()) if t][:8]
+        if not terms:
+            return []
+        hits = []
+        for column in e.source.columns:
+            table = column.table
+            name = column.name.casefold()
+            text = " ".join(filter(None, (table.name, table.logical_name or "", column.name,
+                                          column.logical_name or "", column.description or ""))).casefold()
+            if not all(t in text for t in terms):
+                continue
+            label = (column.logical_name or "").casefold()
+            rank = (0 if name in {"_".join(terms), "".join(terms)} else
+                    1 if all(t in name for t in terms) else
+                    2 if all(t in label for t in terms) else
+                    3 if all(t in f"{table.name} {name}".casefold() for t in terms) else 4)
+            hits.append((rank, len(name), table.name, column))
+        hits.sort(key=lambda h: h[:3])
+        return [dict(kind="source", value=f"{c.table.name}.{c.name}", table_id=c.table.id, table=c.table.name,
+                     column=c.name, label=c.logical_name or "", detail=c.data_type or "",
+                     description=c.description or "") for *_, c in hits[:max(1, min(limit, 50))]]
+
+    @app.get("/api/projects/{pid}/progress")
+    def progress(pid: str, request: Request, table: str = ""):
+        """Mapping progress: per target table, or per column of one table."""
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        statuses = e.feedback.field_statuses()
+        if table.strip():
+            target, _ = resolve(e, table, None)
+            columns = []
+            for c in target.columns:
+                r = statuses.get((target.id, c.name)) or {}
+                columns.append(dict(column=c.name, logical_name=c.logical_name, data_type=c.data_type,
+                                    status=r.get("status", "todo"),
+                                    source=(f"{r['source_table'].split(':', 1)[-1]}.{r['source_column']}"
+                                            if r.get("source_table") else ""),
+                                    mapping_type=r.get("mapping_type", ""), transformation=r.get("transformation", ""),
+                                    extra_sources=[x for x in r.get("extra_sources", "").split("|") if x],
+                                    reviewer=r.get("reviewer", ""), note=r.get("note", ""),
+                                    decided_at=r.get("created_at", "")))
+            table_status = statuses.get((target.id, ""))
+            return dict(table=target.to_dict(), table_status=table_status, columns=columns)
+        tables = []
+        for t in e.target.tables:
+            counts = dict(mapped=0, no_source=0, needs_research=0, todo=0)
+            for c in t.columns:
+                counts[(statuses.get((t.id, c.name)) or {}).get("status", "todo")] += 1
+            done = counts["mapped"] + counts["no_source"]
+            tables.append(dict(table=t.name, id=t.id, logical_name=t.logical_name, columns=len(t.columns),
+                               done=done, **counts))
+        return tables
 
     @app.post("/api/projects/{pid}/map-table")
     def map_table(pid: str, body: MatchRequest, request: Request):
@@ -354,7 +491,8 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         e = engine(p)
         target, _ = resolve(e, table, None)
         result = e.map_table(target, k=3)
-        rows = [result_row(c) for c in result["columns"]]
+        statuses = e.feedback.field_statuses()
+        rows = [result_row(c, statuses.get((target.id, c["target"]["column"]["name"]))) for c in result["columns"]]
         name = re.sub(r"[^A-Za-z0-9_.-]", "_", target.name)
         return Response(to_csv(rows), media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="s2t_{name}.csv"'})
@@ -383,8 +521,10 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                      f"({len(jobs)} requested). Split the file or turn AI review off.")
         if len(jobs) > 5000:
             raise HTTPException(400, "Bulk uploads are limited to 5,000 columns.")
+        statuses = e.feedback.field_statuses()
         for target, field in jobs:
-            rows.append(result_row(e.match_column(target, field, k=3, rerank=rerank)))
+            rows.append(result_row(e.match_column(target, field, k=3, rerank=rerank),
+                                   statuses.get((target.id, field.name))))
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
         exports = p.root / "exports"
         exports.mkdir(exist_ok=True)
@@ -412,18 +552,93 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         user, p, _ = access(request, pid, "reviewer")
         limit(user, "write")
         e = engine(p)
-        data = body.model_dump()
-        if not user.is_local:  # behind sign-in, decisions are always recorded under the signed-in user
-            data["reviewer"] = user.email
-        try:
-            review_id = e.feedback.record(**data)
-        except ValueError as error:
-            raise HTTPException(400, str(error))
+        review_id = save_decision(e, p, checked_decision(e, body, user))
         e._table_cache.clear()
-        p.audit(data["reviewer"], "decision_recorded", decision=data["decision"],
-                target=f"{data['target_table']}.{data['target_column'] or ''}".rstrip("."),
-                source=f"{data['source_table']}.{data['source_column'] or ''}".rstrip("."))
         return dict(id=review_id)
+
+    @app.post("/api/projects/{pid}/feedback/batch")
+    def feedback_batch(pid: str, body: FeedbackBatch, request: Request):
+        """Record several decisions at once, e.g. approving every "Use this source" row of a mapped table.
+        All are checked first; nothing is saved if any is invalid."""
+        user, p, _ = access(request, pid, "reviewer")
+        limit(user, "bulk")
+        e = engine(p)
+        checked = []
+        for i, item in enumerate(body.decisions, 1):
+            try:
+                checked.append(checked_decision(e, item, user))
+            except HTTPException as error:
+                raise HTTPException(400, f"Decision {i}: {error.detail}")
+        ids = [save_decision(e, p, data) for data in checked]
+        e._table_cache.clear()
+        return dict(saved=len(ids))
+
+    @app.post("/api/projects/{pid}/decisions/import")
+    async def import_decisions(pid: str, request: Request, file: UploadFile = File(...)):
+        """Record decisions from a reviewed spreadsheet, such as a downloaded mapping sheet with its
+        reviewer_status column filled in. Rows with a blank status are skipped."""
+        user, p, _ = access(request, pid, "reviewer")
+        limit(user, "bulk")
+        e = engine(p)
+        try:
+            rows = read_table_file(file.filename or "review.csv", await read_upload(file))
+        except (ValueError, KeyError) as error:
+            raise HTTPException(400, str(error))
+        if len(rows) > MAX_IMPORT_ROWS:
+            raise HTTPException(400, f"Review sheets are limited to {MAX_IMPORT_ROWS:,} rows.")
+        key = lambda h: re.sub(r"[^a-z0-9]+", "_", str(h or "").lower()).strip("_")
+
+        def pick(row: dict, *names: str) -> str:
+            for name in names:
+                if row.get(name) not in (None, ""):
+                    return str(row[name]).strip()
+            return ""
+
+        current = e.feedback.field_statuses()
+
+        def unchanged(recorded: dict | None, data: dict) -> bool:  # re-uploading a sheet repeats nothing
+            return bool(recorded) and all(str(recorded.get(k) or "") == str(data.get(k) or "") for k in (
+                "decision", "source_table", "source_column", "mapping_type", "transformation")) and \
+                recorded.get("extra_sources", "") == "|".join(data["extra_sources"])
+
+        saved, skipped, errors = 0, 0, []
+        for number, raw in enumerate(rows, 2):  # row 1 is the header
+            row = {key(k): v for k, v in raw.items()}
+            word = pick(row, "reviewer_status", "status", "review_status", "review", "decision_status")
+            decision = DECISION_WORDS.get(word.casefold().replace("_", " ").strip(),
+                                          DECISION_WORDS.get(word.casefold()))
+            if not decision:
+                if word and decision is None:
+                    errors.append(dict(row=number, error=f"Unknown status '{word}'."))
+                else:
+                    skipped += 1
+                continue
+            source_table = pick(row, "mapped_source_table", "source_table", "suggested_source_table")
+            source_column = pick(row, "mapped_source_column", "source_column", "suggested_source_column")
+            mapping_type = pick(row, "mapping_type", "type").casefold().replace(" ", "_")
+            extras = [x for x in re.split(r"[,;|]\s*", pick(row, "additional_sources", "extra_sources")) if x]
+            try:
+                item = FeedbackRequest(
+                    target_table=pick(row, "target_table", "tgt_table"), target_column=pick(row, "target_column", "tgt_column") or None,
+                    source_table="" if decision == "no_source" else source_table,
+                    source_column=None if decision == "no_source" else source_column or None,
+                    decision=decision, reviewer=pick(row, "reviewer") or "spreadsheet import",
+                    note=pick(row, "notes", "note", "comments", "comment")[:2000], mapping_type=mapping_type,
+                    transformation=pick(row, "transformation", "load_rule", "rule", "logic")[:4000],
+                    extra_sources=extras[:MAX_EXTRA_SOURCES])
+                data = checked_decision(e, item, user)
+                if unchanged(current.get((data["target_table"], data["target_column"] or "")), data):
+                    skipped += 1
+                    continue
+                save_decision(e, p, data)
+                saved += 1
+            except HTTPException as error:
+                errors.append(dict(row=number, error=str(error.detail)))
+            except ValueError as error:
+                errors.append(dict(row=number, error=str(error).splitlines()[0]))
+        e._table_cache.clear()
+        p.audit(user.email, "decisions_imported", file=file.filename or "", saved=saved, errors=len(errors))
+        return dict(saved=saved, skipped=skipped, errors=errors[:50], error_count=len(errors))
 
     @app.get("/api/projects/{pid}/feedback")
     def feedback_history(pid: str, request: Request, limit: int = 200):

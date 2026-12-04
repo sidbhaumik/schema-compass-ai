@@ -158,7 +158,7 @@ def main(argv=None):
         from .feedback import FeedbackStore
 
         count = FeedbackStore(settings.path(settings.feedback_db)).export_s2t(args.output)
-        print(f"Wrote {count} approved mappings to {args.output}")
+        print(f"Wrote {count} decided fields to {args.output}")
         return
 
     engine = build_engine(settings, use_llm=getattr(args, "rerank", False), embedding_model=args.embedding_model)

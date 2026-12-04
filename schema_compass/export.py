@@ -7,16 +7,26 @@ import io
 COLUMNS = ["target_table", "target_column", "target_datatype", "decision", "confidence",
            "suggested_source_table", "suggested_source_column", "source_datatype", "source_business_name",
            "recommendation", "why", "checks_before_use", "evidence", "alternative_1", "alternative_2",
-           "reviewer_status"]
+           "reviewer_status", "mapped_source_table", "mapped_source_column", "mapping_type", "transformation",
+           "additional_sources", "reviewer", "notes"]
+
+# What a recorded decision means, in the words used in spreadsheets and on screen.
+STATUS_LABELS = {"mapped": "Mapped", "no_source": "No source", "needs_research": "Needs research", "": "To do"}
 
 
-def result_row(result: dict, status: str = "") -> dict:
+def _table_name(table_id: str) -> str:
+    return table_id.split(":", 1)[1] if ":" in table_id else table_id
+
+
+def result_row(result: dict, recorded: dict | None = None) -> dict:
+    """One spreadsheet row: the recommendation, plus the field's recorded decision if there is one."""
     target = result["target"]
     advice = result["advice"]
     top = result["candidates"][0] if result["candidates"] and advice["decision"] != "no_source" else None
     alts = [f"{a['name']} ({a['score']:.0f})" for a in advice["alternatives"]]
     column = target["column"] or {}
     source_item = (top or {}).get("source_column") or (top or {}).get("source_table") or {}
+    recorded = recorded or {}
     return dict(
         target_table=target["table"]["name"], target_column=column.get("name", ""),
         target_datatype=column.get("data_type") or "", decision=advice["label"],
@@ -29,7 +39,12 @@ def result_row(result: dict, status: str = "") -> dict:
         checks_before_use=" | ".join(advice["checks"]),
         evidence=" | ".join(f"{e['summary']} ({e['source']})" for e in (top or {}).get("evidence", [])),
         alternative_1=alts[0] if alts else "", alternative_2=alts[1] if len(alts) > 1 else "",
-        reviewer_status=status)
+        reviewer_status=STATUS_LABELS[recorded.get("status", "")],
+        mapped_source_table=_table_name(recorded.get("source_table", "")),
+        mapped_source_column=recorded.get("source_column", ""),
+        mapping_type=recorded.get("mapping_type", ""), transformation=recorded.get("transformation", ""),
+        additional_sources=", ".join(filter(None, recorded.get("extra_sources", "").split("|"))),
+        reviewer=recorded.get("reviewer", ""), notes=recorded.get("note", ""))
 
 
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
