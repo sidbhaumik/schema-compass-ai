@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 (2026-12-03)
 
 ### Review workflow
 Analysts can now finish a mapping inside the app, not just shortlist it.
