@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 (2026-12-05)
 
 ### Review faster
 - **Review queue.** **Review open fields one by one** (on a table's progress view and in the bulk mapping table) opens each to-do field, then each needs-research field, on **Find a source**. After a decision the next field opens; a rejection shows the next-best source instead. **Skip**, **Previous** and a progress bar move through the queue.
