@@ -26,16 +26,17 @@ The web app's API is scoped to projects. Interactive docs are at **http://127.0.
 | --- | --- | --- |
 | `GET` / `POST` | `/api/projects` | List or create projects |
 | `GET` / `DELETE` | `/api/projects/{id}` | Project details and stats, or delete (owners) |
-| `POST` | `/api/projects/{id}/metadata/{source\|target}` | Upload metadata (multipart `file`, optional `platform`) and get a quality report |
+| `POST` | `/api/projects/{id}/metadata/{source\|target}` | Upload metadata (multipart `file`, optional `platform`) and get a quality report, with `stale_decisions`: how many recorded decisions the new metadata no longer supports |
 | `GET` / `POST` / `DELETE` | `/api/projects/{id}/knowledge` | Search, add or remove reference documents, including glossaries |
 | `GET` | `/api/projects/{id}/suggest?q=&table=` | Typeahead for target tables and columns |
 | `POST` | `/api/projects/{id}/match` | `{"table": ..., "column": ..., "rerank": false}` returns the decision, advice, trace, candidates and evidence, plus `recorded`: the reviewer decision on record, if any |
-| `POST` | `/api/projects/{id}/map-table` | Map every column of a table (also `GET .../map-table.csv?table=`) |
-| `POST` | `/api/projects/{id}/bulk` | Upload a list of target fields; returns rows and an export link |
-| `POST` / `GET` | `/api/projects/{id}/feedback` | Record or list decisions. A decision is `approved`, `rejected`, `needs_research` or `no_source` (no source fields), with optional `mapping_type`, `transformation` and `extra_sources` (`["table.column"]`). Tables and columns are checked against the project's metadata. `GET .../approved.csv` exports every decided field as an S2T sheet |
+| `POST` | `/api/projects/{id}/map-table` | Map every column of a table (also `GET .../map-table.csv?table=` or `.xlsx`, with recorded decisions and reviewer dropdowns) |
+| `POST` | `/api/projects/{id}/bulk` | Upload a list of target fields; returns rows and an export name, downloadable at `GET .../exports/{name}.csv` or `.xlsx` |
+| `POST` / `GET` | `/api/projects/{id}/feedback` | Record or list decisions. A decision is `approved`, `rejected`, `needs_research` or `no_source` (no source fields), with optional `mapping_type`, `transformation` and `extra_sources` (`["table.column"]`). Tables and columns are checked against the project's metadata. `GET .../approved.csv` exports every decided field as an S2T sheet; `GET .../approved.xlsx` adds a progress summary and one sheet per target table. `match.recorded.problems` lists what changed in the metadata since the decision |
 | `POST` | `/api/projects/{id}/feedback/batch` | `{"decisions": [...]}`, up to 500; all are checked first, and nothing is saved if any is invalid |
 | `POST` | `/api/projects/{id}/decisions/import` | Record decisions from a reviewed mapping sheet (multipart `file`); returns counts and row errors |
-| `GET` | `/api/projects/{id}/progress?table=` | Mapped / no source / needs research / to do counts per target table, or each column's decision for one table |
+| `GET` | `/api/projects/{id}/progress?table=` | Mapped / no source / needs research / to do counts per target table, or each column's decision (with `problems`) for one table |
+| `GET` | `/api/projects/{id}/stale` | Recorded decisions the current metadata no longer supports: a target or source column dropped or renamed, or a data type changed |
 | `GET` | `/api/projects/{id}/sources?q=` | Search source columns by name, business name, description or table |
 | `POST` | `/api/projects/{id}/members`, `/api/projects/{id}/visibility` | Manage sharing (owners, `proxy` mode) |
 | `GET` | `/api/projects/{id}/audit` | Activity log (owners) |

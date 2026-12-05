@@ -207,7 +207,7 @@ On **Find a source**, type a target table (physical or business name), optionall
 | **Check before using** | Width, type conversions, time zones, close runner-ups and warnings from documents |
 | **How we found this** | Each step the engine took |
 | **All candidates** | The other options, ranked. You can approve one of these instead. |
-| **Decision on record** | What a reviewer already decided for this field, with the load rule, shown above the card |
+| **Decision on record** | What a reviewer already decided for this field, with the load rule, shown above the card. If the metadata changed since then, it says what changed. |
 
 ### 7. Record decisions
 
@@ -222,20 +222,26 @@ When you approve, you can also record:
 
 Approvals pin a mapping near the top of later searches; rejections push it down.
 
+**Review queue.** To work through a table's open fields one after another, select **Review open fields one by one** on the table's progress view (or in the bulk mapping table). Each field opens on **Find a source**; after you approve, mark no source or needs research, the next field opens. A rejection shows the next-best source for the same field. **Skip** and **Previous** move through the queue.
+
+**Keyboard shortcuts** work on **Find a source** when the cursor isn't in a text box: <kbd>a</kbd> approve, <kbd>r</kbd> reject, <kbd>e</kbd> needs research, <kbd>n</kbd> no source, <kbd>o</kbd> choose a different source, <kbd>s</kbd> or <kbd>→</kbd> skip, <kbd>←</kbd> previous, <kbd>?</kbd> the full list. In the decision window, <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> saves.
+
 ### 8. Map many fields at once
 
 On **Bulk mapping**, pick a target table to map every column, or upload a CSV/Excel list with `target_table` and optional `target_column` (a template link is on the page; up to 5,000 columns). The table shows each field's recommendation and its current status, and you can decide right there:
 - **Approve** the suggestion, choose **Other…** source, or mark **No source**, row by row.
 - **Approve all "Use this source"** accepts every high-confidence suggestion still to do, after a confirmation. Each is recorded under your name and can be changed later.
 
-The **spreadsheet download** has the recommendation, confidence, reasons, checks and two alternatives for each field, plus its recorded status, source and load rule.
+Download the results as **Excel** or **CSV**. The download has the recommendation, confidence, reasons, checks and two alternatives for each field, plus its recorded status, source and load rule.
 
 ### 9. Track progress and export the S2T sheet
 
 **Decisions** shows, for every target table, how many fields are mapped, have no source, need research or are still to do. Select **Review** on a table to see each column's decision, source, load rule and reviewer, open any field, or download that table's mapping sheet.
 
 - **Review offline:** fill in the downloaded mapping sheet's `reviewer_status` column (Mapped, No source, Needs research or Rejected), and optionally `mapped_source_table`, `mapped_source_column`, `mapping_type`, `transformation`, `additional_sources` and `notes`. Then upload it under **Import a reviewed spreadsheet**. A Mapped row with no mapped source accepts the suggested one. Blank statuses are skipped, and rows that match the recorded decision aren't repeated.
-- **Export:** **Download S2T sheet** gives every decided field with its source, mapping type, load rule, other sources, reviewer and notes. Upload it into the next wave's project as a reference document.
+- **Excel:** mapping sheets download as Excel with frozen headers, filters, coloured status and dropdowns for `reviewer_status` and `mapping_type`, so the reviewed file imports back cleanly. A second tab explains how to fill it in.
+- **Export:** the **S2T sheet** (Excel or CSV) gives every decided field with its source, mapping type, load rule, other sources, reviewer and notes. The Excel version starts with a progress summary and has one tab per target table. Upload it into the next wave's project as a reference document.
+- **Decisions to recheck:** when you upload new metadata, Schema Compass checks every recorded decision against it. If a target or source column was dropped or renamed, or its data type changed, the decision is listed under **Decisions to recheck**, and the upload message says how many. Open each one, or select **Review these one by one**; a new decision clears the warning.
 
 ## Getting good results
 

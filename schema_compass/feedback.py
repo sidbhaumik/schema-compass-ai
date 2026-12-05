@@ -27,10 +27,12 @@ CREATE TABLE IF NOT EXISTS decisions (
     confidence REAL, reviewer TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     mapping_type TEXT NOT NULL DEFAULT '', transformation TEXT NOT NULL DEFAULT '',
-    extra_sources TEXT NOT NULL DEFAULT ''
+    extra_sources TEXT NOT NULL DEFAULT '',
+    target_datatype TEXT NOT NULL DEFAULT '', source_datatype TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS decisions_pair ON decisions(target_table, target_column, source_table, source_column, id);
 """
+ADDED_COLUMNS = ("target_datatype", "source_datatype")
 COLUMNS = ("id, target_table, target_column, source_table, source_column, decision, confidence, reviewer, note, "
            "created_at")
 
@@ -55,6 +57,10 @@ class FeedbackStore:
         with closing(self._connect()) as db, db:
             self._migrate(db)
             db.executescript(SCHEMA)
+            have = {r[1] for r in db.execute("PRAGMA table_info(decisions)")}
+            for column in ADDED_COLUMNS:  # columns added after v1.4.0
+                if column not in have:
+                    db.execute(f"ALTER TABLE decisions ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
         self._cache = None
 
     @staticmethod
@@ -77,7 +83,8 @@ class FeedbackStore:
     def record(self, *, target_table: str, target_column: str | None, source_table: str = "",
                source_column: str | None = None, decision: str, reviewer: str, note: str = "",
                confidence: float | None = None, mapping_type: str = "", transformation: str = "",
-               extra_sources: list[str] | tuple[str, ...] = ()) -> int:
+               extra_sources: list[str] | tuple[str, ...] = (), target_datatype: str = "",
+               source_datatype: str = "") -> int:
         if not reviewer.strip():
             raise ValueError("Reviewer is required.")
         if decision not in DECISIONS:
@@ -99,11 +106,11 @@ class FeedbackStore:
         with closing(self._connect()) as db, db:
             cursor = db.execute(
                 "INSERT INTO decisions(target_table, target_column, source_table, source_column, decision, "
-                "confidence, reviewer, note, mapping_type, transformation, extra_sources) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "confidence, reviewer, note, mapping_type, transformation, extra_sources, target_datatype, "
+                "source_datatype) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (target_table, target_column or "", source_table or "", source_column or "", decision,
                  confidence, reviewer.strip(), note.strip(), mapping_type, transformation.strip(),
-                 "|".join(extras)))
+                 "|".join(extras), target_datatype or "", source_datatype or ""))
             self._cache = None
             review_id = cursor.lastrowid
         if self.on_write:
@@ -150,21 +157,25 @@ class FeedbackStore:
                 current[key] = row
         return {k: dict(v, status=STATUS[v["decision"]]) for k, v in current.items()}
 
-    def export_s2t(self, path: str | Path) -> int:
-        """Write every settled field (mapped or confirmed as having no source) as an S2T sheet.
-
-        The sheet can be uploaded as a reference document in the next project or wave."""
+    def s2t_rows(self) -> list[dict]:
+        """Every settled field (mapped or confirmed as having no source), one row each."""
         rows = sorted((r for r in self.field_statuses().values() if r["status"] in {"mapped", "no_source"}),
                       key=lambda r: (r["target_table"], r["target_column"]))
+        return [dict(zip(S2T_COLUMNS, (
+            display_table(r["target_table"]), r["target_column"], display_table(r["source_table"]),
+            r["source_column"], r["status"], r["mapping_type"], r["transformation"],
+            ", ".join(r["extra_sources"].split("|")) if r["extra_sources"] else "",
+            r["confidence"], r["reviewer"], r["note"], r["created_at"]))) for r in rows]
+
+    def export_s2t(self, path: str | Path) -> int:
+        """Write every settled field as an S2T sheet, which can be uploaded as a reference document in
+        the next project or wave."""
+        rows = self.s2t_rows()
         with open(path, "w", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle)
             writer.writerow(S2T_COLUMNS)
             for r in rows:
-                writer.writerow([safe_cell(v) for v in (
-                    display_table(r["target_table"]), r["target_column"], display_table(r["source_table"]),
-                    r["source_column"], r["status"], r["mapping_type"], r["transformation"],
-                    ", ".join(r["extra_sources"].split("|")) if r["extra_sources"] else "",
-                    r["confidence"], r["reviewer"], r["note"], r["created_at"])])
+                writer.writerow([safe_cell(r[c]) for c in S2T_COLUMNS])
         return len(rows)
 
 

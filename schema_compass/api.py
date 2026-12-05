@@ -1,6 +1,7 @@
 """FastAPI service and self-service web UI, organized by mapping project."""
 from __future__ import annotations
 
+import csv
 import io
 import re
 import zipfile
@@ -13,8 +14,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .export import bulk_requests, result_row, to_csv
-from .feedback import MAX_EXTRA_SOURCES
+from .excel import workbook
+from .export import COLUMNS as SHEET_COLUMNS, bulk_requests, result_row, to_csv
+from .feedback import MAX_EXTRA_SOURCES, S2T_COLUMNS
 from .security import AuthConfig, Principal, RateLimiter, SecurityMiddleware, require, role_for
 from .workspace import Project, Workspace, list_samples, read_table_file
 
@@ -29,6 +31,15 @@ class ProjectRequest(BaseModel):
     description: str = Field(default="", max_length=500)
 
 
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+README_ROWS = [dict(step=s) for s in (
+    "1. Review each row on the first sheet. The recommendation and confidence come from Schema Compass.",
+    "2. Set reviewer_status from the dropdown: Mapped, No source, Needs research or Rejected. Leave To do for later.",
+    "3. Mapped: leave mapped_source_table/mapped_source_column blank to accept the suggested source, or fill them in.",
+    "4. Optional: mapping_type (dropdown), transformation (the load rule), additional_sources (table.column, comma-separated) and notes.",
+    "5. In Schema Compass, open Decisions and drop this file on Import a reviewed spreadsheet.",
+    "Rows that match the decision already recorded are skipped, so re-uploading the same file is safe.")]
 MAX_BATCH = 500          # decisions per batch request
 MAX_IMPORT_ROWS = 5000   # rows per imported review sheet
 DECISION_WORDS = {  # what reviewers type in a status column
@@ -155,12 +166,14 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             target, field = resolve(e, body.target_table, body.target_column)
         except HTTPException as error:
             raise HTTPException(400, f"Target: {error.detail}")
-        data.update(target_table=target.id, target_column=field.name if field else None)
+        data.update(target_table=target.id, target_column=field.name if field else None,
+                    target_datatype=(field.data_type or "") if field else "")
         if body.source_table.strip():
             source, column = source_ref(e, body.source_table, body.source_column)
             if field is not None and column is None:
                 raise HTTPException(400, "Choose a source column for a target column.")
-            data.update(source_table=source.id, source_column=column.name if column else None)
+            data.update(source_table=source.id, source_column=column.name if column else None,
+                        source_datatype=(column.data_type or "") if column else "")
         else:
             data.update(source_table="", source_column=None)
         extras = []
@@ -189,7 +202,54 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         return review_id
 
     def recorded_for(e, target, field) -> dict | None:
-        return e.feedback.field_statuses().get((target.id, field.name if field else ""))
+        recorded = e.feedback.field_statuses().get((target.id, field.name if field else ""))
+        if recorded:
+            recorded = dict(recorded, problems=decision_problems(e, recorded))
+        return recorded
+
+    def decision_problems(e, row: dict) -> list[str]:
+        """What no longer matches the current metadata for one recorded decision."""
+        problems = []
+        try:
+            target = e.target.find_table(row["target_table"])
+        except ValueError:
+            return [f"The target table {row['target_table'].split(':', 1)[-1]} is no longer in the target metadata."]
+        tcol = target.column(row["target_column"]) if row["target_column"] else None
+        if row["target_column"] and tcol is None:
+            return [f"The target column {row['target_column']} is no longer in {target.name}."]
+        if tcol is not None and row.get("target_datatype") and (tcol.data_type or "") != row["target_datatype"]:
+            problems.append(f"The target type changed from {row['target_datatype']} to {tcol.data_type or 'none'}.")
+        if row["source_table"]:
+            try:
+                source = e.source.find_table(row["source_table"])
+            except ValueError:
+                return problems + [f"The source table {row['source_table'].split(':', 1)[-1]} is no longer in the "
+                                   "source metadata."]
+            scol = source.column(row["source_column"]) if row["source_column"] else None
+            if row["source_column"] and scol is None:
+                problems.append(f"The source column {row['source_column']} is no longer in {source.name}.")
+            elif scol is not None and row.get("source_datatype") and (scol.data_type or "") != row["source_datatype"]:
+                problems.append(f"The source type changed from {row['source_datatype']} to {scol.data_type or 'none'}.")
+        for ref in filter(None, (row.get("extra_sources") or "").split("|")):
+            table, _, column = ref.rpartition(".")
+            try:
+                if e.source.find_table(table).column(column) is None:
+                    raise ValueError
+            except ValueError:
+                problems.append(f"The additional source {ref} is no longer in the source metadata.")
+        return problems
+
+    def stale_decisions(e) -> list[dict]:
+        out = []
+        for row in e.feedback.field_statuses().values():
+            problems = decision_problems(e, row)
+            if problems:
+                out.append(dict(target_table=row["target_table"].split(":", 1)[-1], target_column=row["target_column"],
+                                status=row["status"],
+                                source=(f"{row['source_table'].split(':', 1)[-1]}.{row['source_column']}".rstrip(".")
+                                        if row["source_table"] else ""),
+                                reviewer=row["reviewer"], decided_at=row["created_at"], problems=problems))
+        return sorted(out, key=lambda r: (r["target_table"], r["target_column"]))
 
     def need_ai(rerank: bool, user: Principal | None = None, role: str | None = None):
         if not rerank:
@@ -342,7 +402,17 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             raise HTTPException(400, str(error))
         p.audit(user.email, "metadata_uploaded", side=side, file=report.get("file"),
                 tables=report.get("tables"), columns=report.get("columns"))
+        try:  # decisions that the new metadata no longer supports
+            report = dict(report, stale_decisions=len(stale_decisions(p.engine(embedder=embedder, reranker=reranker))))
+        except ValueError:  # the other side isn't uploaded yet
+            pass
         return report
+
+    @app.get("/api/projects/{pid}/stale")
+    def stale(pid: str, request: Request):
+        """Recorded decisions whose fields were removed or whose data types changed since they were made."""
+        _, p, _ = access(request, pid)
+        return stale_decisions(engine(p))
 
     # ------------------------------------------------------------- knowledge
     @app.get("/api/projects/{pid}/knowledge")
@@ -464,7 +534,8 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                     mapping_type=r.get("mapping_type", ""), transformation=r.get("transformation", ""),
                                     extra_sources=[x for x in r.get("extra_sources", "").split("|") if x],
                                     reviewer=r.get("reviewer", ""), note=r.get("note", ""),
-                                    decided_at=r.get("created_at", "")))
+                                    decided_at=r.get("created_at", ""),
+                                    problems=decision_problems(e, r) if r else []))
             table_status = statuses.get((target.id, ""))
             return dict(table=target.to_dict(), table_status=table_status, columns=columns)
         tables = []
@@ -485,8 +556,11 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         target, _ = resolve(e, body.table, None, body.platform)
         return e.map_table(target, k=3, rerank=body.rerank)
 
-    @app.get("/api/projects/{pid}/map-table.csv")
-    def map_table_csv(pid: str, table: str, request: Request):
+    @app.get("/api/projects/{pid}/map-table.{fmt}")
+    def map_table_sheet(pid: str, fmt: str, table: str, request: Request):
+        """A table's mapping sheet: recommendations plus recorded decisions, as CSV or Excel."""
+        if fmt not in {"csv", "xlsx"}:
+            raise HTTPException(404, "Use .csv or .xlsx.")
         _, p, _ = access(request, pid)
         e = engine(p)
         target, _ = resolve(e, table, None)
@@ -494,8 +568,11 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         statuses = e.feedback.field_statuses()
         rows = [result_row(c, statuses.get((target.id, c["target"]["column"]["name"]))) for c in result["columns"]]
         name = re.sub(r"[^A-Za-z0-9_.-]", "_", target.name)
-        return Response(to_csv(rows), media_type="text/csv",
-                        headers={"Content-Disposition": f'attachment; filename="s2t_{name}.csv"'})
+        if fmt == "csv":
+            return Response(to_csv(rows), media_type="text/csv",
+                            headers={"Content-Disposition": f'attachment; filename="s2t_{name}.csv"'})
+        data = workbook([(target.name, SHEET_COLUMNS, rows), ("How to review", ["step"], README_ROWS)], editable=True)
+        return Response(data, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="s2t_{name}.xlsx"'})
 
     @app.post("/api/projects/{pid}/bulk")
     async def bulk(pid: str, request: Request, file: UploadFile = File(...), rerank: bool = Form(False)):
@@ -536,15 +613,22 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         p.audit(user.email, "bulk_mapped", fields=len(rows), ai_review=bool(rerank), export=f"bulk-{stamp}")
         return dict(export=f"bulk-{stamp}", rows=rows, errors=errors, counts=counts)
 
-    @app.get("/api/projects/{pid}/exports/{name}.csv")
-    def export(pid: str, name: str, request: Request):
+    @app.get("/api/projects/{pid}/exports/{name}.{fmt}")
+    def export(pid: str, name: str, fmt: str, request: Request):
         _, p, _ = access(request, pid)
-        if not re.fullmatch(r"bulk-\d{8}-\d{6}", name):
+        if not re.fullmatch(r"bulk-\d{8}-\d{6}", name) or fmt not in {"csv", "xlsx"}:
             raise HTTPException(404, "Export not found.")
         path = p.root / "exports" / f"{name}.csv"
         if not path.exists():
             raise HTTPException(404, "Export not found.")
-        return FileResponse(path, media_type="text/csv", filename=f"schema-compass-{name}.csv")
+        if fmt == "csv":
+            return FileResponse(path, media_type="text/csv", filename=f"schema-compass-{name}.csv")
+        with open(path, newline="", encoding="utf-8") as handle:
+            rows = [{k: (v[1:] if v.startswith("'") and v[1:2] in FORMULA_START else v) for k, v in r.items()}
+                    for r in csv.DictReader(handle)]
+        data = workbook([("Bulk mapping", SHEET_COLUMNS, rows), ("How to review", ["step"], README_ROWS)], editable=True)
+        return Response(data, media_type=XLSX,
+                        headers={"Content-Disposition": f'attachment; filename="schema-compass-{name}.xlsx"'})
 
     # -------------------------------------------------------------- reviews
     @app.post("/api/projects/{pid}/feedback")
@@ -581,7 +665,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         limit(user, "bulk")
         e = engine(p)
         try:
-            rows = read_table_file(file.filename or "review.csv", await read_upload(file))
+            rows = read_table_file(file.filename or "review.csv", await read_upload(file), sheet_with="target_table")
         except (ValueError, KeyError) as error:
             raise HTTPException(400, str(error))
         if len(rows) > MAX_IMPORT_ROWS:
@@ -644,6 +728,29 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
     def feedback_history(pid: str, request: Request, limit: int = 200):
         _, p, _ = access(request, pid)
         return engine(p).feedback.history(max(1, min(limit, 2000)))
+
+    @app.get("/api/projects/{pid}/approved.xlsx")
+    def approved_xlsx(pid: str, request: Request):
+        """The S2T sheet as Excel: a progress summary, then one sheet per target table."""
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        rows = e.feedback.s2t_rows()
+        statuses = e.feedback.field_statuses()
+        summary = []
+        for t in e.target.tables:
+            counts = {s: 0 for s in ("mapped", "no_source", "needs_research")}
+            for c in t.columns:
+                status = (statuses.get((t.id, c.name)) or {}).get("status")
+                if status:
+                    counts[status] += 1
+            summary.append(dict(target_table=t.name, fields=len(t.columns), mapped=counts["mapped"],
+                                no_source=counts["no_source"], needs_research=counts["needs_research"],
+                                to_do=len(t.columns) - sum(counts.values())))
+        sheets = [("Summary", list(summary[0]) if summary else ["target_table"], summary)]
+        for table in dict.fromkeys(r["target_table"] for r in rows):
+            sheets.append((table, S2T_COLUMNS, [r for r in rows if r["target_table"] == table]))
+        return Response(workbook(sheets), media_type=XLSX,
+                        headers={"Content-Disposition": 'attachment; filename="s2t_mapping.xlsx"'})
 
     @app.get("/api/projects/{pid}/approved.csv")
     def approved_csv(pid: str, request: Request):

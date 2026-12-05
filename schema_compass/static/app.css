@@ -92,3 +92,11 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .hide{display:none!important}
 @media (max-width:960px){.layout{grid-template-columns:minmax(0,1fr)}.steps-setup{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:700px){.search{grid-template-columns:minmax(0,1fr)}.cols2{grid-template-columns:minmax(0,1fr)}main{padding:16px 16px 60px}.topbar-in{padding:10px 16px}.proj select{max-width:150px}}
+.queuebar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1px solid var(--accent);background:var(--soft);border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:.92rem}
+.queuebar .spacer{flex:1}
+.queuebar .qbar{flex-basis:100%;height:4px;border-radius:2px;background:var(--line);overflow:hidden}.queuebar .qbar span{display:block;height:100%;background:var(--accent)}
+.recorded .warnbox{margin-top:8px}
+.problems{margin:4px 0 0;padding-left:18px;color:var(--research)}
+kbd{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;background:var(--soft);white-space:nowrap}
+.keys td:first-child{white-space:nowrap;width:1%}
+.warnkpi{background:var(--research-bg);color:var(--research)}
