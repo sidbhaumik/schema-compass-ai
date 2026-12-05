@@ -92,17 +92,25 @@ def _limit(rows_iter, header_count: int) -> list:
     return rows
 
 
-def read_table_file(filename: str, data: bytes) -> list[dict]:
+def read_table_file(filename: str, data: bytes, sheet_with: str | None = None) -> list[dict]:
+    """Rows of a CSV file or an Excel sheet. For Excel, the active sheet, or with ``sheet_with`` the first
+    sheet whose header has that column (so a workbook saved on its notes tab still reads)."""
     suffix = Path(filename).suffix.lower()
     if suffix == ".xlsx":
         check_xlsx(data)
         from openpyxl import load_workbook
 
-        sheet = load_workbook(io.BytesIO(data), read_only=True, data_only=True).active
-        rows = sheet.iter_rows(values_only=True)
-        try:
-            header = [str(h or "") for h in next(rows)]
-        except StopIteration:
+        book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        sheets = [book.active] + [ws for ws in book.worksheets if ws is not book.active]
+        for sheet in sheets:
+            rows = sheet.iter_rows(values_only=True)
+            try:
+                header = [str(h or "") for h in next(rows)]
+            except StopIteration:
+                continue
+            if not sheet_with or sheet_with in {_key(h) for h in header}:
+                break
+        else:
             return []
         body = _limit((r for r in rows if any(v not in (None, "") for v in r)), len(header))
         return [dict(zip(header, r)) for r in body]

@@ -37,6 +37,7 @@
     </div>
     <div class="examples" id="examples"></div>
   </div>
+  <div id="queueBar" class="queuebar hide" role="region" aria-label="Review queue"></div>
   <div id="findOut"></div>
 </section>
 
@@ -64,9 +65,10 @@
 <section data-view="reviews" class="hide">
   <h1>Progress and decisions</h1>
   <p class="lead">See how far each target table is mapped, finish the remaining fields, and export the finished S2T sheet. Approved mappings rank first in future searches.</p>
-  <div class="card"><div class="row" style="margin-bottom:4px"><h2 style="margin:0">Mapping progress</h2><span class="spacer"></span><a class="btn sm primary" id="approvedCsv">Download S2T sheet (all decided fields)</a></div>
+  <div class="card"><div class="row" style="margin-bottom:4px"><h2 style="margin:0">Mapping progress</h2><span class="spacer"></span><span class="muted small">S2T sheet (all decided fields):</span><a class="btn sm primary" id="approvedXlsx">Excel</a><a class="btn sm" id="approvedCsv">CSV</a></div>
     <div class="kpis" id="decisionKpis"></div>
     <div class="scroll" id="progressOut"></div></div>
+  <div class="card hide" id="staleCard"></div>
   <div id="tableProgress"></div>
   <div class="card" id="importCard"><h2>Import a reviewed spreadsheet</h2>
     <p class="muted small" style="margin-top:0">Download a table's mapping sheet, fill in <code>reviewer_status</code> (Mapped, No source, Needs research or Rejected) and optionally <code>mapped_source_table</code>, <code>mapped_source_column</code>, <code>transformation</code> and <code>notes</code>, then drop it here. Blank statuses are skipped, and rows that match the recorded decision aren't repeated.</p>
@@ -127,6 +129,24 @@
     <div class="ta"><input id="srcSearch" placeholder="Column, business name, description or table" role="combobox" aria-expanded="false" autocomplete="off"></div>
     <div class="small muted" id="srcPicked" style="margin-top:8px">Type at least two letters, then pick a column.</div>
     <div class="actions" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok" id="srcOk" disabled>Next</button></div>
+  </form>
+</dialog>
+<dialog id="keysDlg" style="max-width:420px">
+  <form method="dialog">
+    <h2>Keyboard shortcuts</h2>
+    <p class="muted small" style="margin-top:0">On the Find page, when no text box has the cursor.</p>
+    <table class="grid small keys"><tbody>
+      <tr><td><kbd>a</kbd></td><td>Approve the recommended source</td></tr>
+      <tr><td><kbd>r</kbd></td><td>Reject the recommended source</td></tr>
+      <tr><td><kbd>e</kbd></td><td>Mark as needs research</td></tr>
+      <tr><td><kbd>n</kbd></td><td>No source needed</td></tr>
+      <tr><td><kbd>o</kbd></td><td>Choose a different source</td></tr>
+      <tr><td><kbd>s</kbd> or <kbd>→</kbd></td><td>Skip to the next field (review queue)</td></tr>
+      <tr><td><kbd>←</kbd></td><td>Previous field (review queue)</td></tr>
+      <tr><td><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd></td><td>Save in the decision window</td></tr>
+      <tr><td><kbd>?</kbd></td><td>Show this list</td></tr>
+    </tbody></table>
+    <div class="actions" style="justify-content:flex-end"><button class="primary" value="ok">Close</button></div>
   </form>
 </dialog>
 <dialog id="projectDlg" style="max-width:680px">

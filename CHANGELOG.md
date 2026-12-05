@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Review faster
+- **Review queue.** **Review open fields one by one** (on a table's progress view and in the bulk mapping table) opens each to-do field, then each needs-research field, on **Find a source**. After a decision the next field opens; a rejection shows the next-best source instead. **Skip**, **Previous** and a progress bar move through the queue.
+- **Keyboard shortcuts** on **Find a source**: `a` approve, `r` reject, `e` needs research, `n` no source, `o` other source, `s`/`→` skip, `←` previous, `?` help. `Ctrl`/`⌘`+`Enter` saves a decision.
+
+### Excel
+- Mapping sheets, bulk results and the S2T sheet download as Excel as well as CSV: one sheet per table, coloured status, frozen headers, filters, and dropdowns for `reviewer_status` and `mapping_type`. Text that starts with `=` stays text. The S2T workbook starts with a progress summary.
+- Importing a reviewed workbook reads the mapping sheet even if another tab was active when it was saved.
+
+### Change warnings
+- Decisions now record the target and source data types. When new metadata is uploaded, decisions whose columns were dropped or renamed, or whose types changed, are listed under **Decisions to recheck**, flagged on the field's card and the table's progress view, and counted in the upload message. A new decision clears the warning. Existing decision logs are upgraded automatically; their older decisions are checked for missing columns only.
+
 ## 1.4.0 (2026-12-03)
 
 ### Review workflow

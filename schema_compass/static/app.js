@@ -53,7 +53,7 @@ async function loadProject() {
   if (!S.pid) { S.project = null; location.hash = "#setup"; renderSetup(); return; }
   store.set("project", S.pid);
   S.project = await api(P(""));
-  $("#findOut").innerHTML = ""; $("#bulkOut").innerHTML = ""; $("#tableProgress").innerHTML = ""; S.bulk = null; S.progressTable = null;
+  $("#findOut").innerHTML = ""; $("#bulkOut").innerHTML = ""; $("#tableProgress").innerHTML = ""; S.bulk = null; S.progressTable = null; S.queue = null; renderQueueBar();
   ["#tTable", "#tColumn", "#mapTable"].forEach(s => $(s).value = "");
   renderExamples();
   applyRole();
@@ -153,11 +153,15 @@ function recordedLine(rec) {
   const src = rec.source_table ? `${tableName(rec.source_table)}.${rec.source_column}` : "";
   const extra = rec.extra_sources ? ` + ${rec.extra_sources.split("|").join(", ")}` : "";
   return `<div class="recorded">${statusPill(rec.status)} <b>Decision on record:</b> ${rec.status === "mapped" ? `from <span class="mono">${esc(src + extra)}</span>` : rec.status === "no_source" ? "no source in the source system" : `needs research${src ? ` (<span class="mono">${esc(src)}</span>)` : ""}`}${rec.mapping_type ? ` · ${esc(rec.mapping_type.replace("_", " "))}` : ""} · ${esc(rec.reviewer)}, ${esc(rec.created_at.slice(0, 10))}
-    ${rec.transformation ? `<div class="small">Load rule: <code>${esc(rec.transformation)}</code></div>` : ""}${rec.note ? `<div class="small muted">${esc(rec.note)}</div>` : ""}</div>`;
+    ${rec.transformation ? `<div class="small">Load rule: <code>${esc(rec.transformation)}</code></div>` : ""}${rec.note ? `<div class="small muted">${esc(rec.note)}</div>` : ""}
+    ${rec.problems?.length ? `<div class="warnbox"><b>Recheck this decision.</b> The metadata changed since it was recorded:<ul class="problems">${rec.problems.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}</div>`;
 }
+const problemList = ps => ps?.length ? `<ul class="problems small">${ps.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+const xlsx = url => url.replace(/\.csv(\?|$)/, ".xlsx$1");
 
 function renderResult(r) {
   S.result = r;
+  renderQueueBar();
   const a = r.advice, rec = r.recommendation, t = r.target, top = r.candidates[0];
   const tItem = t.column || t.table;
   const color = DECISION_COLOR[a.decision];
@@ -241,17 +245,74 @@ $("#decisionDlg").addEventListener("close", async () => {
   } catch (err) { toast(err.message); }
 });
 const refind = () => $("#findForm").requestSubmit();
+// After a decision: in the review queue, a settled field moves on to the next one; a rejection
+// re-runs the search so the next-best source comes up. Outside the queue, refresh the result.
+const afterDecision = d => () => (d !== "rejected" && onQueueField() ? queueMove(1) : refind());
 $("#findOut").addEventListener("click", e => {
+  if (e.target.closest("[data-queue-exit]")) { exitQueue(); $("#findOut").innerHTML = ""; return; }
   if (!S.result) return;
   const t = S.result.target, target = { table: t.table.id, column: t.column ? t.column.name : null };
-  if (e.target.closest("[data-pick-source]")) { pickSource(target, refind); return; }
+  if (e.target.closest("[data-pick-source]")) { pickSource(target, afterDecision("approved")); return; }
   const b = e.target.closest("[data-decide]"); if (!b) return;
-  if (b.dataset.decide === "no_source") { openDecision({ decision: "no_source", target, source: null, after: refind }); return; }
+  if (b.dataset.decide === "no_source") { openDecision({ decision: "no_source", target, source: null, after: afterDecision("no_source") }); return; }
   const c = S.result.candidates.find(x => x.rank === +b.dataset.rank);
   const rule = c.rank === 1 ? S.result.recommendation.transformation : "";
-  openDecision({ decision: b.dataset.decide, target, score: c.score, rule, after: refind,
+  openDecision({ decision: b.dataset.decide, target, score: c.score, rule, after: afterDecision(b.dataset.decide),
     source: { table: c.source_table.id, column: c.source_column ? c.source_column.name : null } });
 });
+
+/* ---------------- review queue and keyboard shortcuts ---------------- */
+// S.queue = { label, fields: [{table, column}], i }
+const lastPart = v => String(v || "").split(":").pop().split(".").pop().toLowerCase();
+function onQueueField() {
+  const q = S.queue, r = S.result; if (!q || !r || q.i >= q.fields.length) return false;
+  const f = q.fields[q.i];
+  return lastPart(f.table) === lastPart(r.target.table.name) && (f.column || "").toLowerCase() === (r.target.column ? r.target.column.name.toLowerCase() : "");
+}
+function startQueue(label, fields) {
+  if (!fields.length) { toast("Nothing left to review here."); return; }
+  S.queue = { label, fields, i: 0 };
+  location.hash = "#find"; openQueueField();
+}
+function openQueueField() {
+  const f = S.queue.fields[S.queue.i];
+  $("#tTable").value = f.table; $("#tColumn").value = f.column || "";
+  renderQueueBar(); refind(); window.scrollTo({ top: 0, behavior: "smooth" });
+}
+function queueMove(step) {
+  const q = S.queue; if (!q) return;
+  q.i = Math.max(0, Math.min(q.fields.length, q.i + step));
+  if (q.i < q.fields.length) { openQueueField(); return; }
+  renderQueueBar(); S.result = null;
+  $("#findOut").innerHTML = `<div class="card"><h2>Queue finished</h2><p>You went through all ${plural(q.fields.length, "field")} in ${esc(q.label)}.</p>
+    <div class="actions"><a class="btn primary" href="#reviews">See progress</a><button data-queue-exit>Close the queue</button></div></div>`;
+}
+function exitQueue() { S.queue = null; renderQueueBar(); }
+function renderQueueBar() {
+  const q = S.queue, bar = $("#queueBar");
+  bar.classList.toggle("hide", !q); if (!q) { bar.innerHTML = ""; return; }
+  const n = q.fields.length, done = q.i >= n, f = q.fields[Math.min(q.i, n - 1)];
+  bar.innerHTML = `<b>Review queue</b><span>${esc(q.label)} · ${done ? `all ${n} done` : `field ${q.i + 1} of ${n}: <span class="mono">${esc(f.column || tableName(f.table))}</span>`}</span><span class="spacer"></span>
+    <button class="sm" data-q="-1" ${q.i === 0 ? "disabled" : ""} title="Previous field (←)">Previous</button>${done ? "" : `<button class="sm" data-q="1" title="Skip to the next field (s or →)">Skip</button>`}<button class="sm ghost" data-q="exit">Exit queue</button>
+    <span class="muted small">Press <kbd>?</kbd> for shortcuts</span><div class="qbar"><span style="width:${100 * Math.min(q.i, n) / n}%"></span></div>`;
+}
+$("#queueBar").addEventListener("click", e => {
+  const b = e.target.closest("[data-q]"); if (!b) return;
+  if (b.dataset.q === "exit") exitQueue(); else queueMove(+b.dataset.q);
+});
+const queueFields = (columns, table) => [...columns.filter(c => c.status === "todo"), ...columns.filter(c => c.status === "needs_research")].map(c => ({ table, column: c.column }));
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  if ((location.hash || "#find") !== "#find") return;
+  if (e.key === "?") { e.preventDefault(); $("#keysDlg").showModal(); return; }
+  if (S.queue && (e.key === "s" || e.key === "ArrowRight")) { e.preventDefault(); queueMove(1); return; }
+  if (S.queue && e.key === "ArrowLeft") { e.preventDefault(); queueMove(-1); return; }
+  const sel = { a: '[data-decide="approved"][data-rank="1"]', r: '[data-decide="rejected"][data-rank="1"]', e: '[data-decide="needs_research"][data-rank="1"]', n: '[data-decide="no_source"]', o: "[data-pick-source]" }[e.key];
+  const b = sel && $("#findOut").querySelector(sel);
+  if (b) { e.preventDefault(); b.click(); }
+});
+$("#decisionDlg").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("#dlgOk").click(); } });
 
 /* manual source choice */
 let srcPick = null, srcTarget = null, srcAfter = null;
@@ -275,12 +336,14 @@ $("#sourceDlg").addEventListener("close", () => {
 async function loadReviews() {
   if (!S.project?.ready) { $("#progressOut").innerHTML = `<div class="empty">Finish project setup first.</div>`; $("#reviewOut").innerHTML = ""; $("#tableProgress").innerHTML = ""; return; }
   $("#importCard").classList.toggle("hide", !can("reviewer"));
-  $("#approvedCsv").href = P("/approved.csv");
-  const [tables, rows] = await Promise.all([api(P("/progress")), api(P("/feedback"))]);
+  $("#approvedCsv").href = P("/approved.csv"); $("#approvedXlsx").href = P("/approved.xlsx");
+  const [tables, rows, stale] = await Promise.all([api(P("/progress")), api(P("/feedback")), api(P("/stale")).catch(() => [])]);
+  S.stale = stale; renderStale();
   const sum = k => tables.reduce((n, t) => n + t[k], 0);
   const total = sum("columns");
   $("#decisionKpis").innerHTML = [["Target fields", total], ["Mapped", sum("mapped")], ["No source", sum("no_source")], ["Needs research", sum("needs_research")], ["To do", sum("todo")]].map(([k, v]) => `<div class="kpi"><b>${v}</b>${k}</div>`).join("")
-    + `<div class="kpi"><b>${total ? Math.round(100 * sum("done") / total) : 0}%</b>Done</div>`;
+    + `<div class="kpi"><b>${total ? Math.round(100 * sum("done") / total) : 0}%</b>Done</div>`
+    + (stale.length ? `<div class="kpi warnkpi"><b>${stale.length}</b>To recheck</div>` : "");
   $("#progressOut").innerHTML = `<table class="grid"><thead><tr><th>Target table</th><th class="num">Fields</th><th style="min-width:160px">Done</th><th class="num">Mapped</th><th class="num">No source</th><th class="num">Research</th><th class="num">To do</th><th></th></tr></thead><tbody>${tables.map(t => `<tr>
     <td class="mono">${esc(t.table)}${t.logical_name ? `<div class="muted small plain">${esc(t.logical_name)}</div>` : ""}</td><td class="num">${t.columns}</td>
     <td><div class="bar" style="margin:4px 0"><span style="width:${t.columns ? 100 * t.done / t.columns : 0}%"></span></div><span class="small muted">${t.done} of ${t.columns}</span></td>
@@ -289,15 +352,30 @@ async function loadReviews() {
   $("#reviewOut").innerHTML = rows.length ? `<table class="grid"><thead><tr><th>When</th><th>Target</th><th>Source</th><th>Decision</th><th>Load rule</th><th>By</th><th>Note</th></tr></thead><tbody>${rows.map(r => `<tr><td class="muted">${esc(r.created_at.slice(0, 16).replace("T", " "))}</td><td class="mono">${esc(tableName(r.target_table))}${r.target_column ? "." + esc(r.target_column) : ""}</td><td class="mono">${r.source_table ? esc(tableName(r.source_table)) + (r.source_column ? "." + esc(r.source_column) : "") : "—"}${r.extra_sources ? `<div class="muted small">+ ${esc(r.extra_sources.split("|").join(", "))}</div>` : ""}</td><td>${r.decision === "rejected" ? `<span class="pill" style="color:var(--research);background:var(--research-bg)">Rejected</span>` : statusPill({ approved: "mapped" }[r.decision] || r.decision)}</td><td class="small"><code>${esc(r.transformation || "")}</code></td><td>${esc(r.reviewer)}</td><td class="muted">${esc(r.note)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No decisions yet.</div>`;
   if (S.progressTable) showTableProgress(S.progressTable);
 }
+function renderStale() {
+  const st = S.stale || [], card = $("#staleCard");
+  card.classList.toggle("hide", !st.length); if (!st.length) { card.innerHTML = ""; return; }
+  card.innerHTML = `<div class="row" style="margin-bottom:6px"><h2 style="margin:0">Decisions to recheck</h2><span class="spacer"></span>${can("reviewer") ? `<button class="sm primary" data-stale-queue>Review these one by one</button>` : ""}</div>
+    <p class="muted small" style="margin-top:0">The metadata changed after these decisions were recorded: a column was dropped or renamed, or a data type changed. Open each one and confirm or change it; a new decision clears the warning.</p>
+    <div class="scroll"><table class="grid"><thead><tr><th>Target</th><th>Decision</th><th>Source</th><th>What changed</th><th></th></tr></thead><tbody>${st.map(x => `<tr>
+      <td class="mono">${esc(x.target_table)}${x.target_column ? "." + esc(x.target_column) : ""}</td><td>${statusPill(x.status)}<div class="muted small">${esc(x.reviewer)}${x.decided_at ? ", " + esc(x.decided_at.slice(0, 10)) : ""}</div></td>
+      <td class="mono">${esc(x.source || "—")}</td><td>${problemList(x.problems)}</td>
+      <td><button class="sm" data-open-t="${esc(x.target_table)}" data-open-c="${esc(x.target_column)}">Open</button></td></tr>`).join("")}</tbody></table></div>`;
+}
+$("#staleCard").addEventListener("click", e => {
+  if (e.target.closest("[data-stale-queue]")) { startQueue("decisions to recheck", S.stale.map(x => ({ table: x.target_table, column: x.target_column }))); return; }
+  openField(e);
+});
 async function showTableProgress(name) {
   S.progressTable = name;
   let r; try { r = await api(P(`/progress?table=${encodeURIComponent(name)}`)); } catch (err) { $("#tableProgress").innerHTML = ""; S.progressTable = null; return; }
-  const reviewer = can("reviewer");
+  const reviewer = can("reviewer"), open = queueFields(r.columns, r.table.name).length;
+  S.progressDetail = r;
   $("#tableProgress").innerHTML = `<div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0" class="mono">${esc(r.table.name)}</h2><span class="spacer"></span>
-    ${reviewer ? `<button class="sm" data-map-table="${esc(r.table.name)}">Review the open fields in bulk</button>` : ""}<a class="btn sm" href="${P(`/map-table.csv?table=${encodeURIComponent(r.table.id)}`)}">Download mapping sheet</a><button class="sm ghost" data-close-progress>Close</button></div>
+    ${reviewer && open ? `<button class="sm primary" data-queue-table>Review ${plural(open, "open field")} one by one</button><button class="sm" data-map-table="${esc(r.table.name)}">Review in bulk</button>` : ""}<span class="muted small">Mapping sheet:</span><a class="btn sm" href="${P(`/map-table.xlsx?table=${encodeURIComponent(r.table.id)}`)}">Excel</a><a class="btn sm" href="${P(`/map-table.csv?table=${encodeURIComponent(r.table.id)}`)}">CSV</a><button class="sm ghost" data-close-progress>Close</button></div>
     <div class="scroll"><table class="grid"><thead><tr><th>Target column</th><th>Status</th><th>Source</th><th>How</th><th>Load rule</th><th>By</th><th></th></tr></thead><tbody>${r.columns.map(c => `<tr>
       <td class="mono"><b>${esc(c.column)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div></td>
-      <td>${statusPill(c.status)}</td><td class="mono">${esc(c.source || "—")}${c.extra_sources.length ? `<div class="muted small">+ ${esc(c.extra_sources.join(", "))}</div>` : ""}</td>
+      <td>${statusPill(c.status)}${problemList(c.problems)}</td><td class="mono">${esc(c.source || "—")}${c.extra_sources.length ? `<div class="muted small">+ ${esc(c.extra_sources.join(", "))}</div>` : ""}</td>
       <td class="small">${esc((c.mapping_type || "").replace("_", " "))}</td><td class="small" style="max-width:280px"><code>${esc(c.transformation)}</code>${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}</td>
       <td class="small muted">${esc(c.reviewer)}${c.decided_at ? `<br>${esc(c.decided_at.slice(0, 10))}` : ""}</td>
       <td><button class="sm" data-open-t="${esc(r.table.name)}" data-open-c="${esc(c.column)}">Open</button></td></tr>`).join("")}</tbody></table></div></div>`;
@@ -305,6 +383,7 @@ async function showTableProgress(name) {
 $("#progressOut").addEventListener("click", e => { const b = e.target.closest("[data-progress]"); if (b) { showTableProgress(b.dataset.progress).then(() => $("#tableProgress").scrollIntoView({ behavior: "smooth" })); } });
 $("#tableProgress").addEventListener("click", e => {
   if (e.target.closest("[data-close-progress]")) { S.progressTable = null; $("#tableProgress").innerHTML = ""; return; }
+  if (e.target.closest("[data-queue-table]")) { const r = S.progressDetail; startQueue(r.table.name, queueFields(r.columns, r.table.name)); return; }
   const m = e.target.closest("[data-map-table]"); if (m) { $("#mapTable").value = m.dataset.mapTable; location.hash = "#bulk"; $("#mapBtn").click(); return; }
   openField(e);
 });
@@ -333,7 +412,7 @@ function bulkTable() {
   const open = rows.filter(r => r.status === "todo" && r.decision === "Use this source" && r.suggested_source_column);
   const counts = {}; rows.forEach(r => counts[STATUS[r.status].label] = (counts[STATUS[r.status].label] || 0) + 1);
   return `<div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">${B.title}</h2><span class="spacer"></span>
-      ${reviewer && open.length ? `<button class="sm" data-approve-all>Approve all ${open.length} “Use this source”</button>` : ""}<a class="btn sm primary" href="${B.csv}">Download spreadsheet (CSV)</a></div>
+      ${reviewer && open.length ? `<button class="sm" data-approve-all>Approve all ${open.length} “Use this source”</button>` : ""}${reviewer && queueRows().length ? `<button class="sm" data-bulk-queue>Review ${plural(queueRows().length, "open field")} one by one</button>` : ""}<span class="muted small">Download:</span><a class="btn sm primary" href="${xlsx(B.csv)}">Excel</a><a class="btn sm" href="${B.csv}">CSV</a></div>
     <div class="kpis">${Object.entries(B.counts).map(([k, v]) => `<div class="kpi"><b>${v}</b>${esc(k)}</div>`).join("")}<span class="spacer"></span>${Object.entries(counts).map(([k, v]) => `<div class="kpi"><b>${v}</b>${esc(k)}</div>`).join("")}</div>
     ${B.errors.length ? `<div class="warnbox">${B.errors.length} row(s) skipped: ${B.errors.slice(0, 5).map(e => esc(`${e.table}${e.column ? "." + e.column : ""} (${e.error})`)).join("; ")}</div>` : ""}
     <div class="scroll"><table class="grid"><thead><tr><th>Target</th><th>Recommended source</th><th>Confidence</th><th>Recommendation</th><th>Status</th><th>Check before using</th><th></th></tr></thead><tbody>${rows.map((r, i) => `<tr>
@@ -349,10 +428,12 @@ function showBulk(rows, title, csv, counts, errors = []) {
   $("#bulkOut").innerHTML = bulkTable();
 }
 const rowTarget = r => ({ table: r.target_table, column: r.target_column });
+const queueRows = () => (S.bulk?.rows || []).filter(r => r.status === "todo").concat((S.bulk?.rows || []).filter(r => r.status === "needs_research")).filter(r => r.target_column);
 function markRow(i, status, mapped = "") { Object.assign(S.bulk.rows[i], { status, mapped }); $("#bulkOut").innerHTML = bulkTable(); }
 $("#bulkOut").addEventListener("click", async e => {
   if (openField(e)) return;
   const B = S.bulk; if (!B) return;
+  if (e.target.closest("[data-bulk-queue]")) { startQueue("the bulk results", queueRows().map(r => ({ table: r.target_table, column: r.target_column }))); return; }
   const ap = e.target.closest("[data-row-approve]"), pk = e.target.closest("[data-row-pick]"), no = e.target.closest("[data-row-none]");
   if (ap) {
     const i = +ap.dataset.rowApprove, r = B.rows[i];
@@ -487,7 +568,10 @@ async function uploadMeta(side, file) {
   if (!file) return;
   $(`#${side}Msg`).textContent = "Reading " + file.name + "…";
   const fd = new FormData(); fd.append("file", file); fd.append("platform", $(`#${side}Platform`).value);
-  try { const r = await api(P(`/metadata/${side}`), { method: "POST", body: fd }); S.project = await api(P("")); renderSetup(); toast(`Loaded ${plural(r.tables, "table")} and ${plural(r.columns, "column")}.`); }
+  try {
+    const r = await api(P(`/metadata/${side}`), { method: "POST", body: fd }); S.project = await api(P("")); renderSetup(); toast(`Loaded ${plural(r.tables, "table")} and ${plural(r.columns, "column")}.`);
+    if (r.stale_decisions) $(`#${side}Msg`).innerHTML = `<div class="warnbox"><b>${plural(r.stale_decisions, "recorded decision")} may be out of date.</b> Columns were dropped or renamed, or data types changed. <a href="#reviews">Recheck them on the Decisions page</a>.</div>`;
+  }
   catch (err) { $(`#${side}Msg`).innerHTML = `<span class="err">${esc(err.message)}</span>`; }
 }
 async function uploadDoc(file) {
