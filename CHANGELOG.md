@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 (2026-12-05)
 
 ### Source browser
 - A new **Sources** page lists every source table with how many of its columns feed a target field. Browse a table to see each column and every target field it feeds, as the main source or one of several, with links to open them. **Only columns nothing uses** finds data no one has mapped yet, and **Download column usage (CSV)** exports the whole picture for impact checks.
