@@ -9,16 +9,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__
 from .excel import workbook
 from .export import COLUMNS as SHEET_COLUMNS, bulk_requests, result_row, to_csv
-from .feedback import MAX_EXTRA_SOURCES, S2T_COLUMNS
+from .feedback import MAX_ASSIGNEE, MAX_COMMENT, MAX_EXTRA_SOURCES, S2T_COLUMNS, display_table
+from .profiles import profile_key, profile_sql
 from .security import AuthConfig, Principal, RateLimiter, SecurityMiddleware, require, role_for
-from .workspace import Project, Workspace, list_samples, read_table_file
+from .workspace import Project, Workspace, list_samples, read_table_file, valid_email
 
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
@@ -72,6 +73,24 @@ class FeedbackRequest(BaseModel):
     mapping_type: str = Field(default="", max_length=40)
     transformation: str = Field(default="", max_length=4000)
     extra_sources: list[str] = Field(default_factory=list, max_length=MAX_EXTRA_SOURCES)
+
+
+class CommentRequest(BaseModel):
+    target_table: str = Field(max_length=500)
+    target_column: str | None = Field(default=None, max_length=300)
+    body: str = Field(min_length=1, max_length=MAX_COMMENT)
+    author: str = Field(default="", max_length=120)
+
+
+class AssignRequest(BaseModel):
+    target_table: str = Field(max_length=500)
+    target_column: str | None = Field(default=None, max_length=300)
+    assignee: str = Field(default="", max_length=MAX_ASSIGNEE)
+    by: str = Field(default="", max_length=120)
+
+
+USAGE_COLUMNS = ["source_table", "source_column", "source_datatype", "target_table", "target_column", "status",
+                 "role", "mapping_type", "transformation"]
 
 
 class FeedbackBatch(BaseModel):
@@ -250,6 +269,49 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                         if row["source_table"] else ""),
                                 reviewer=row["reviewer"], decided_at=row["created_at"], problems=problems))
         return sorted(out, key=lambda r: (r["target_table"], r["target_column"]))
+
+    def target_ref(e, table: str, column: str | None):
+        try:
+            return resolve(e, table, column)
+        except HTTPException as error:
+            raise HTTPException(400 if error.status_code == 404 else error.status_code, f"Target: {error.detail}")
+
+    def actor(user: Principal, given: str) -> str:
+        """Who is acting: the signed-in user, or the name typed in single-user mode."""
+        name = user.email if not user.is_local else (given or "").strip()
+        if not name:
+            raise HTTPException(400, "Enter your name.")
+        return name
+
+    def discussion_for(e, target, field) -> dict:
+        key = (target.id, field.name if field else "")
+        return dict(assignee=e.feedback.assignments().get(key), comments=e.feedback.comments(*key))
+
+    def with_profile(profiles: dict, table, column_name: str | None):
+        return profiles.get(profile_key(table, column_name)) if column_name else None
+
+    def usage_index(e) -> dict[tuple[str, str], list[dict]]:
+        """Which target fields each source column (or table, column "") feeds: mapped fields, and fields
+        still being researched with that source in mind."""
+        uses: dict[tuple[str, str], list[dict]] = {}
+        for (tt, tc), row in e.feedback.field_statuses().items():
+            if row["status"] not in ("mapped", "needs_research"):
+                continue
+            base = dict(target_table=display_table(tt), target_column=tc, status=row["status"],
+                        mapping_type=row["mapping_type"], transformation=row["transformation"])
+            if row["source_table"]:
+                uses.setdefault((row["source_table"], row["source_column"].casefold()), []).append(
+                    dict(base, role="primary"))
+            for ref in filter(None, (row.get("extra_sources") or "").split("|")):
+                table, _, column = ref.rpartition(".")
+                try:
+                    source = e.source.find_table(table)
+                except ValueError:
+                    continue
+                uses.setdefault((source.id, column.casefold()), []).append(dict(base, role="additional"))
+        for found in uses.values():
+            found.sort(key=lambda u: (u["target_table"], u["target_column"]))
+        return uses
 
     def need_ai(rerank: bool, user: Principal | None = None, role: str | None = None):
         if not rerank:
@@ -487,7 +549,156 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         else:
             result = e.match_column(target, field, k=body.k, rerank=body.rerank)
         result["recorded"] = recorded_for(e, target, field)
+        result["discussion"] = discussion_for(e, target, field)
+        if field is not None:
+            result["target"]["profile"] = with_profile(p.profiles("target"), target, field.name)
+            sources = p.profiles("source")
+            for c in result["candidates"]:
+                if c.get("source_column"):
+                    c["profile"] = sources.get(f"{c['source_table']['id']}|{c['source_column']['name']}")
         return result
+
+    # ------------------------------------------------------------- discussion
+    @app.get("/api/projects/{pid}/discussion")
+    def discussion(pid: str, request: Request, table: str, column: str = ""):
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        return discussion_for(e, *target_ref(e, table, column or None))
+
+    @app.post("/api/projects/{pid}/comments")
+    def add_comment(pid: str, body: CommentRequest, request: Request):
+        user, p, _ = access(request, pid, "reviewer")
+        limit(user, "write")
+        e = engine(p)
+        target, field = target_ref(e, body.target_table, body.target_column)
+        author = actor(user, body.author)
+        try:
+            e.feedback.add_comment(target_table=target.id, target_column=field.name if field else None,
+                                   author=author, body=body.body)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        p.audit(author, "comment_added", target=f"{target.id}.{field.name if field else ''}".rstrip("."))
+        return discussion_for(e, target, field)
+
+    @app.post("/api/projects/{pid}/assign")
+    def assign(pid: str, body: AssignRequest, request: Request):
+        user, p, _ = access(request, pid, "reviewer")
+        limit(user, "write")
+        e = engine(p)
+        target, field = target_ref(e, body.target_table, body.target_column)
+        assignee = body.assignee.strip()
+        if assignee and not user.is_local and not valid_email(assignee):
+            raise HTTPException(400, "Assign the field to a person's email address.")
+        by = actor(user, body.by)
+        try:
+            e.feedback.assign(target_table=target.id, target_column=field.name if field else None,
+                              assignee=assignee, assigned_by=by)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        p.audit(by, "field_assigned", target=f"{target.id}.{field.name if field else ''}".rstrip("."),
+                assignee=assignee or "(nobody)")
+        return discussion_for(e, target, field)
+
+    @app.get("/api/projects/{pid}/assigned")
+    def assigned(pid: str, request: Request, to: str = "", include_done: bool = False):
+        """Assigned fields, optionally only one person's, with their status and latest comment."""
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        statuses, talk = e.feedback.field_statuses(), e.feedback.comment_summary()
+        out = []
+        for key, row in e.feedback.assignments().items():
+            if to.strip() and row["assignee"].casefold() != to.strip().casefold():
+                continue
+            status = (statuses.get(key) or {}).get("status", "todo")
+            if status in ("mapped", "no_source") and not include_done:
+                continue
+            last = talk.get(key)
+            out.append(dict(target_table=display_table(key[0]), target_column=key[1], status=status,
+                            assignee=row["assignee"], assigned_by=row["assigned_by"], assigned_at=row["created_at"],
+                            comments=last["total"] if last else 0,
+                            last_comment=dict(author=last["author"], body=last["body"][:200],
+                                              at=last["created_at"]) if last else None))
+        return sorted(out, key=lambda r: (r["assignee"].casefold(), r["target_table"], r["target_column"]))
+
+    # ---------------------------------------------------------- source usage
+    @app.get("/api/projects/{pid}/source-usage")
+    def source_usage(pid: str, request: Request, table: str = ""):
+        """Source tables with how many columns feed a target field, or one table's columns and what they feed."""
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        uses = usage_index(e)
+        if table.strip():
+            try:
+                source = e.source.find_table(table)
+            except ValueError as error:
+                raise HTTPException(404, str(error))
+            profiles = p.profiles("source")
+            return dict(table=source.to_dict(), feeds=uses.get((source.id, ""), []),
+                        columns=[dict(c.to_dict(), profile=profiles.get(profile_key(source, c.name)),
+                                      feeds=uses.get((source.id, c.name.casefold()), []))
+                                 for c in source.columns])
+        out = []
+        for t in e.source.tables:
+            used = sum(1 for c in t.columns if (t.id, c.name.casefold()) in uses)
+            out.append(dict(table=t.name, id=t.id, logical_name=t.logical_name, columns=len(t.columns), used=used,
+                            unused=len(t.columns) - used, table_feeds=len(uses.get((t.id, ""), []))))
+        return out
+
+    @app.get("/api/projects/{pid}/source-usage.csv")
+    def source_usage_csv(pid: str, request: Request):
+        """Every source column with each target field it feeds (one row per use; unused columns once)."""
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        uses = usage_index(e)
+        rows = []
+        for column in e.source.columns:
+            base = dict(source_table=column.table.name, source_column=column.name,
+                        source_datatype=column.data_type or "")
+            found = uses.get((column.table.id, column.name.casefold()))
+            if not found:
+                rows.append(dict(base, status="unused"))
+            for u in found or ():
+                rows.append(dict(base, **{k: u[k] for k in ("target_table", "target_column", "status", "role",
+                                                            "mapping_type", "transformation")}))
+        return Response(to_csv(rows, USAGE_COLUMNS), media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="source_usage.csv"'})
+
+    # -------------------------------------------------------------- profiles
+    @app.post("/api/projects/{pid}/profiles/{side}")
+    async def upload_profiles(pid: str, side: str, request: Request, file: UploadFile = File(...)):
+        if side not in {"source", "target"}:
+            raise HTTPException(404, "Unknown side.")
+        user, p, _ = access(request, pid, "owner")
+        limit(user, "upload")
+        try:
+            report = p.import_profile(side, file.filename or "profiles.csv", await read_upload(file))
+        except (ValueError, KeyError) as error:
+            raise HTTPException(400, str(error))
+        p.audit(user.email, "profiles_uploaded", side=side, file=report["file"], columns=report["columns"])
+        return report
+
+    @app.delete("/api/projects/{pid}/profiles/{side}")
+    def delete_profiles(pid: str, side: str, request: Request):
+        if side not in {"source", "target"}:
+            raise HTTPException(404, "Unknown side.")
+        user, p, _ = access(request, pid, "owner")
+        try:
+            p.remove_profile(side)
+        except ValueError as error:
+            raise HTTPException(404, str(error))
+        p.audit(user.email, "profiles_removed", side=side)
+        return dict(deleted=side)
+
+    @app.get("/api/projects/{pid}/profile-sql")
+    def get_profile_sql(pid: str, table: str, request: Request, side: str = "source"):
+        """A query to profile one table's columns, for an owner to run and upload the result."""
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        try:
+            found = (e.target if side == "target" else e.source).find_table(table)
+        except ValueError as error:
+            raise HTTPException(404, str(error))
+        return PlainTextResponse(profile_sql(found))
 
     @app.get("/api/projects/{pid}/sources")
     def search_sources(pid: str, request: Request, q: str = "", limit: int = 20):
@@ -524,6 +735,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         statuses = e.feedback.field_statuses()
         if table.strip():
             target, _ = resolve(e, table, None)
+            owners, talk, profiles = e.feedback.assignments(), e.feedback.comment_summary(), p.profiles("target")
             columns = []
             for c in target.columns:
                 r = statuses.get((target.id, c.name)) or {}
@@ -535,7 +747,10 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                     extra_sources=[x for x in r.get("extra_sources", "").split("|") if x],
                                     reviewer=r.get("reviewer", ""), note=r.get("note", ""),
                                     decided_at=r.get("created_at", ""),
-                                    problems=decision_problems(e, r) if r else []))
+                                    problems=decision_problems(e, r) if r else [],
+                                    assignee=(owners.get((target.id, c.name)) or {}).get("assignee", ""),
+                                    comments=(talk.get((target.id, c.name)) or {}).get("total", 0),
+                                    profile=profiles.get(profile_key(target, c.name))))
             table_status = statuses.get((target.id, ""))
             return dict(table=target.to_dict(), table_status=table_status, columns=columns)
         tables = []

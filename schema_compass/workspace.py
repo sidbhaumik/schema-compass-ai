@@ -5,6 +5,7 @@ Layout on disk (default ./workspace, override with SCHEMA_COMPASS_HOME):
     workspace/projects/<id>/project.json
                            source_metadata.csv      normalized to the metadata contract
                            target_metadata.csv
+                           source_profile.json      optional column statistics, per side
                            knowledge/                S2T sheets, Slack exports, notes
                            feedback.db               reviewer decisions
                            exports/                  bulk mapping results
@@ -24,6 +25,7 @@ from .catalog import FIELDS, Catalog
 from .engine import MatchEngine
 from .feedback import FeedbackStore
 from .knowledge import KnowledgeBase
+from .profiles import normalize_profiles
 
 # Accepted header spellings for each contract field (compared after lowercasing and
 # replacing non-alphanumerics with underscores).
@@ -203,6 +205,7 @@ class Project:
         self.sync = sync
         self.meta = json.loads((root / "project.json").read_text(encoding="utf-8"))
         self._engine: MatchEngine | None = None
+        self._profiles: dict[str, dict] = {}
         self._lock = threading.Lock()
 
     @property
@@ -282,6 +285,44 @@ class Project:
         self.save_meta()
         self.invalidate()
         return report
+
+    def profile_path(self, side: str) -> Path:
+        if side not in {"source", "target"}:
+            raise ValueError("side must be source or target")
+        return self.root / f"{side}_profile.json"
+
+    def import_profile(self, side: str, filename: str, data: bytes) -> dict:
+        """Column statistics for one side, matched to that side's current metadata."""
+        if Path(filename).suffix.lower() not in METADATA_TYPES:
+            raise ValueError("Upload column profiles as .csv or .xlsx.")
+        if not self.path(side).exists():
+            raise ValueError(f"Upload the {side} metadata first, so profiles can be matched to its columns.")
+        profiles, report = normalize_profiles(read_table_file(filename, data),
+                                              Catalog.from_csv(self.path(side), side))
+        self.profile_path(side).write_text(json.dumps(profiles), encoding="utf-8")
+        self.sync(self.profile_path(side))
+        report.update(file=Path(filename).name, uploaded_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        self.meta[f"{side}_profile_report"] = report
+        self.save_meta()
+        self._profiles.pop(side, None)
+        return report
+
+    def remove_profile(self, side: str):
+        path = self.profile_path(side)
+        if not path.exists():
+            raise ValueError("No column profiles to remove.")
+        path.unlink()
+        self.sync(path, deleted=True)
+        self.meta.pop(f"{side}_profile_report", None)
+        self.save_meta()
+        self._profiles.pop(side, None)
+
+    def profiles(self, side: str) -> dict[str, dict]:
+        """Profiles keyed by "TABLE_ID|column" (see profiles.profile_key)."""
+        if side not in self._profiles:
+            path = self.profile_path(side)
+            self._profiles[side] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        return self._profiles[side]
 
     def add_knowledge(self, filename: str, data: bytes) -> dict:
         suffix = Path(filename).suffix.lower()

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Source browser
+- A new **Sources** page lists every source table with how many of its columns feed a target field. Browse a table to see each column and every target field it feeds, as the main source or one of several, with links to open them. **Only columns nothing uses** finds data no one has mapped yet, and **Download column usage (CSV)** exports the whole picture for impact checks.
+
+### Comments and assignment
+- Each field on **Find a source** has a **Discussion**: comments everyone on the project can read, and an assignee. Behind sign-in, comments are recorded under the signed-in user and fields are assigned to email addresses. Nothing is edited or deleted; reassigning keeps the history.
+- **Decisions → Assigned fields** lists open assigned fields with their latest comment, filtered to **Mine** or **Everyone**, and **Review these one by one** opens them in the review queue. A table's progress view shows each field's assignee and comment count. Press `c` on **Find a source** to write a comment.
+
+### Column profiles
+- Owners can upload column profiles (row count, share empty, distinct values, range and a few examples) for the source and target. They show next to each candidate, on the target field and in the source browser. Schema Compass still never reads data: **Profile query** on a source table gives a ready-made Snowflake or Databricks query to run, check and upload. Example values are optional, trimmed to five short values, and left out of the generated query.
+
 ## 1.5.0 (2026-12-05)
 
 ### Review faster

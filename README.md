@@ -34,7 +34,7 @@ When teams migrate or consolidate data in Snowflake or Databricks, analysts spen
 - Drafting the S2T sheet for a whole table before reviewing it.
 
 **What it doesn't do:**
-- It doesn't look at data values (no profiling), so it can't confirm two columns hold the same values. Check samples before loading.
+- It never reads data rows, so it can't confirm two columns hold the same values. You can upload a few statistics per column (optional [column profiles](#column-profiles-optional)) to make that check quicker, but still check samples before loading.
 - It suggests **one source column per target field**. Derived fields (calculated from several columns), joins and code translations show up as "no reliable source", or as a note, rather than a full transformation rule.
 - It doesn't write or run ETL. The output is a reviewed mapping (and an S2T spreadsheet) for your engineers.
 
@@ -171,6 +171,16 @@ Examples: [`samples/retail-acquisition/source_metadata.csv`](samples/retail-acqu
 
 In **Project setup**, drop the source file on card 1 and the target file on card 2 (CSV or Excel, up to 25 MB). Each upload shows a quality report: how many tables and columns, what share have descriptions, business names and data types, plus tips. Upload again any time to replace a file.
 
+#### Column profiles (optional)
+
+A profile is a few statistics per column: row count, share empty, distinct values, minimum, maximum and a few examples. They appear next to each candidate and in the source browser, so you can confirm a mapping at a glance ("is this really the refund amount?"). Schema Compass never connects to your data. Instead, an owner:
+
+1. Opens **Sources**, browses a table and selects **Profile query**. This gives a ready-made Snowflake or Databricks query that profiles every column of that table.
+2. Runs it, checks the result and saves it as CSV.
+3. Drops it under **Project setup → Column profiles** (source or target).
+
+Only `table_name` and `column_name` are required, plus any of `row_count`, `null_pct` (or `null_count`), `distinct_count`, `min_value`, `max_value` and `sample_values` (separated by `|`). The setup page has a template. The query deliberately leaves out example values; add them only for columns where that's appropriate, and remove min/max for sensitive columns.
+
 ### 4. Write a glossary (recommended)
 
 List the words that differ between the two systems in a CSV with `term,equivalent` columns, and drop it on card 3:
@@ -222,6 +232,8 @@ When you approve, you can also record:
 
 Approvals pin a mapping near the top of later searches; rejections push it down.
 
+**Discussion.** Below the card, each field has a discussion: comments anyone on the project can read, and an assignee. Use it to ask the person who knows the source system ("is this the free-text reason or the code?") and assign the field to them. Their open fields appear under **Decisions → Assigned fields**, where **Mine** shows what's waiting for you and **Review these one by one** opens them in the review queue. Comments are kept with the field, not with a decision, so they survive decisions changing.
+
 **Review queue.** To work through a table's open fields one after another, select **Review open fields one by one** on the table's progress view (or in the bulk mapping table). Each field opens on **Find a source**; after you approve, mark no source or needs research, the next field opens. A rejection shows the next-best source for the same field. **Skip** and **Previous** move through the queue.
 
 **Keyboard shortcuts** work on **Find a source** when the cursor isn't in a text box: <kbd>a</kbd> approve, <kbd>r</kbd> reject, <kbd>e</kbd> needs research, <kbd>n</kbd> no source, <kbd>o</kbd> choose a different source, <kbd>s</kbd> or <kbd>→</kbd> skip, <kbd>←</kbd> previous, <kbd>?</kbd> the full list. In the decision window, <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> saves.
@@ -243,6 +255,13 @@ Download the results as **Excel** or **CSV**. The download has the recommendatio
 - **Export:** the **S2T sheet** (Excel or CSV) gives every decided field with its source, mapping type, load rule, other sources, reviewer and notes. The Excel version starts with a progress summary and has one tab per target table. Upload it into the next wave's project as a reference document.
 - **Decisions to recheck:** when you upload new metadata, Schema Compass checks every recorded decision against it. If a target or source column was dropped or renamed, or its data type changed, the decision is listed under **Decisions to recheck**, and the upload message says how many. Open each one, or select **Review these one by one**; a new decision clears the warning.
 
+### 10. Browse the source system
+
+**Sources** lists every source table with how many of its columns feed a target field. Browse a table to see each column, its profile, and every target field it feeds, whether as the main source or one of several. Use it to:
+- **Check impact** before a source column is changed or dropped.
+- **Find missed data:** tick **Only columns nothing uses** to see source columns no target field maps to yet.
+- **Export** every column and what it feeds with **Download column usage (CSV)**.
+
 ## Getting good results
 
 1. **Add descriptions and business names** to the metadata, especially the source's. They're the strongest signals, and the quality report shows what's missing.
@@ -256,7 +275,7 @@ Download the results as **Excel** or **CSV**. The download has the recommendatio
 ## Where your data goes
 
 - **Stays on your server:** uploaded metadata, documents, decisions and exports. They live in `./workspace` (`/data` in Docker), or wherever `SCHEMA_COMPASS_HOME` points. Back up that folder.
-- **Never touched:** actual data rows.
+- **Never touched:** actual data rows. Column profiles are statistics an owner chose to upload; Schema Compass never connects to the data to compute them.
 - **Sent to Anthropic only when AI review is ticked:** the target field's metadata, the top candidates' metadata and related document snippets.
 - **Deleting a project** only hides it. Its files stay in place and an administrator can restore it.
 
