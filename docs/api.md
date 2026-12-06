@@ -36,6 +36,13 @@ The web app's API is scoped to projects. Interactive docs are at **http://127.0.
 | `POST` | `/api/projects/{id}/feedback/batch` | `{"decisions": [...]}`, up to 500; all are checked first, and nothing is saved if any is invalid |
 | `POST` | `/api/projects/{id}/decisions/import` | Record decisions from a reviewed mapping sheet (multipart `file`); returns counts and row errors |
 | `GET` | `/api/projects/{id}/progress?table=` | Mapped / no source / needs research / to do counts per target table, or each column's decision (with `problems`) for one table |
+| `GET` | `/api/projects/{id}/source-usage?table=` | Source tables with how many columns feed a target field, or one table's columns (with profiles) and the target fields each feeds. `GET .../source-usage.csv` lists every source column with each use |
+| `GET` | `/api/projects/{id}/discussion?table=&column=` | A target field's comments and assignee (also returned by `match` as `discussion`) |
+| `POST` | `/api/projects/{id}/comments` | `{"target_table", "target_column", "body", "author"}` adds a comment (reviewers). Behind sign-in the author is always the signed-in user |
+| `POST` | `/api/projects/{id}/assign` | `{"target_table", "target_column", "assignee", "by"}` assigns a field; an empty assignee clears it. Behind sign-in, assignees are email addresses |
+| `GET` | `/api/projects/{id}/assigned?to=&include_done=false` | Assigned fields still open (or all), optionally one person's, with status and latest comment |
+| `POST` / `DELETE` | `/api/projects/{id}/profiles/{source\|target}` | Upload (multipart `file`) or remove column profiles (owners); returns how many columns matched |
+| `GET` | `/api/projects/{id}/profile-sql?table=&side=source` | A Snowflake or Databricks query that profiles every column of a table, as text |
 | `GET` | `/api/projects/{id}/stale` | Recorded decisions the current metadata no longer supports: a target or source column dropped or renamed, or a data type changed |
 | `GET` | `/api/projects/{id}/sources?q=` | Search source columns by name, business name, description or table |
 | `POST` | `/api/projects/{id}/members`, `/api/projects/{id}/visibility` | Manage sharing (owners, `proxy` mode) |

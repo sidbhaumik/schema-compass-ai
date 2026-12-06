@@ -36,6 +36,7 @@ function route() {
   });
   if (view === "reviews") loadReviews();
   if (view === "setup") renderSetup();
+  if (view === "sources") loadSources();
 }
 window.addEventListener("hashchange", route);
 
@@ -54,6 +55,7 @@ async function loadProject() {
   store.set("project", S.pid);
   S.project = await api(P(""));
   $("#findOut").innerHTML = ""; $("#bulkOut").innerHTML = ""; $("#tableProgress").innerHTML = ""; S.bulk = null; S.progressTable = null; S.queue = null; renderQueueBar();
+  S.srcTable = null; $("#srcDetail").innerHTML = ""; $("#srcFilter").value = "";
   ["#tTable", "#tColumn", "#mapTable"].forEach(s => $(s).value = "");
   renderExamples();
   applyRole();
@@ -143,6 +145,16 @@ const STATUS = {
   needs_research: { label: "Needs research", color: "research" }, todo: { label: "To do", color: "review" },
 };
 const statusPill = s => { const x = STATUS[s] || STATUS.todo; return `<span class="pill" style="color:var(--${x.color});background:var(--${x.color}-bg)">${esc(x.label)}</span>`; };
+// Who "me" is: the signed-in user, or the name typed in single-user mode.
+const me = () => S.config.user || store.get("reviewer") || "";
+function profileLine(pr) {
+  if (!pr) return "";
+  const n = v => Number(v).toLocaleString();
+  const bits = [pr.row_count != null ? `${n(pr.row_count)} rows` : "", pr.null_pct != null ? `${pr.null_pct}% empty` : "",
+    pr.distinct_count != null ? `${n(pr.distinct_count)} distinct` : "", pr.min_value || pr.max_value ? `${pr.min_value || "?"} to ${pr.max_value || "?"}` : "",
+    pr.samples?.length ? `e.g. ${pr.samples.join(", ")}` : ""].filter(Boolean);
+  return bits.length ? `<div class="profile small"><b>Profile</b> ${esc(bits.join(" · "))}</div>` : "";
+}
 const TYPES = {
   approved: [["direct", "Direct: copy as is"], ["transformed", "Transformed: cast, clean or reformat"], ["lookup", "Lookup: translate codes through a reference table"], ["combined", "Combined from several source columns"]],
   no_source: [["not_populated", "Not populated: leave empty"], ["constant", "Constant or default value"], ["generated", "Generated key or sequence"], ["derived", "Derived from other target fields"]],
@@ -176,8 +188,9 @@ function renderResult(r) {
     <div class="label">${esc(a.label)}</div>
     <div class="headline">${esc(a.headline)}</div>
     <div class="target-line">For <span class="mono">${esc(t.table.name)}${t.column ? "." + esc(t.column.name) : ""}</span>${describe(tItem) ? " · " + describe(tItem) : ""}${tItem.description ? ` — ${esc(tItem.description)}` : ""}</div>
+    ${profileLine(t.profile)}
     <div class="meter"><b>${Math.round(rec.confidence)}</b><span class="muted small">/ 100 confidence</span><div class="track"><div class="fill" style="width:${Math.min(100, rec.confidence)}%"></div></div></div>
-    ${top && canDecide ? `<div class="small muted">Source: ${describe(top.source_column || top.source_table)}${(top.source_column || top.source_table).description ? " — " + esc((top.source_column || top.source_table).description) : ""}</div>` : ""}
+    ${top && canDecide ? `<div class="small muted">Source: ${describe(top.source_column || top.source_table)}${(top.source_column || top.source_table).description ? " — " + esc((top.source_column || top.source_table).description) : ""}</div>${profileLine(top.profile)}` : ""}
     <div class="cols2">
       <div><h3>Why</h3><ul class="list">${a.why.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
       <div><h3>${a.decision === "no_source" ? "What to do next" : "Check before using"}</h3>${a.checks.length ? `<ul class="list checks">${a.checks.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="muted small" style="margin:0">Nothing flagged. A quick look at sample values is still good practice.</p>`}</div>
@@ -193,6 +206,7 @@ function renderResult(r) {
       <div class="cand-h"><div class="mono"><b>#${c.rank}</b> ${esc(sourceName(c))}</div><div><span class="pill" style="color:var(--${c.band});background:var(--${c.band}-bg)">${c.band}</span> <b>${c.score.toFixed(0)}</b></div></div>
       <div class="bar"><span style="width:${Math.min(100, c.score)}%"></span></div>
       <div class="small muted">${describe(c.source_column || c.source_table)}${(c.source_column || c.source_table).description ? " — " + esc((c.source_column || c.source_table).description) : ""}</div>
+      ${profileLine(c.profile)}
       ${c.llm ? `<div class="ai small"><b>AI:</b> ${esc(c.llm.verdict.replace("_", " "))} (${c.llm.confidence}) — ${esc(c.llm.rationale)}</div>` : ""}
       <details class="more" style="margin-top:6px"><summary>Details</summary>
         <ul class="list small">${c.reasons.filter(x => !c.evidence.some(e => e.summary === x)).map(x => `<li>${esc(x)}</li>`).join("")}${c.issues.map(x => `<li class="err">${esc(x)}</li>`).join("")}</ul>
@@ -201,8 +215,45 @@ function renderResult(r) {
       ${(c.rank > 1 || !canDecide) && reviewer ? `<div class="actions" style="margin-top:8px"><button class="sm" data-decide="approved" data-rank="${c.rank}">${c.rank > 1 ? "Approve instead" : "Approve anyway"}</button><button class="sm ghost" data-decide="rejected" data-rank="${c.rank}">Reject</button></div>` : ""}
     </div>`).join("");
   const ctx = r.context.length ? r.context.map(c => `<div class="ctx"><b>${esc(c.title)}</b><div class="muted small">${esc(c.kind)} · relevance ${(c.score * 100).toFixed(0)}%</div><pre>${esc(c.text)}</pre></div>`).join("") : `<p class="muted small">No related passages. Add S2T sheets, Slack exports or notes in Project setup to strengthen recommendations.</p>`;
-  $("#findOut").innerHTML = `<div class="layout"><div>${decision}<div class="card"><h2>All candidates</h2>${cands || '<div class="empty">No candidates.</div>'}</div></div><aside class="card"><h2>Related team knowledge</h2>${ctx}</aside></div>`;
+  $("#findOut").innerHTML = `<div class="layout"><div>${decision}<div class="card" id="discussion">${discussionHtml(r.discussion)}</div><div class="card"><h2>All candidates</h2>${cands || '<div class="empty">No candidates.</div>'}</div></div><aside class="card"><h2>Related team knowledge</h2>${ctx}</aside></div>`;
 }
+
+/* ---------------- discussion: comments and assignment per field ---------------- */
+function discussionHtml(d) {
+  if (!d) return "";
+  const reviewer = can("reviewer"), a = d.assignee;
+  return `<div class="row" style="margin-bottom:6px"><h2 style="margin:0">Discussion</h2><span class="spacer"></span>
+    <span class="small">${a ? `Assigned to <b>${esc(a.assignee)}</b> <span class="muted">by ${esc(a.assigned_by)}, ${esc(a.created_at.slice(0, 10))}</span>` : `<span class="muted">Not assigned</span>`}</span>
+    ${reviewer ? `<button class="sm" data-assign-open>${a ? "Reassign…" : "Assign…"}</button>` : ""}</div>
+    ${reviewer ? `<form class="row hide" id="assignForm" style="margin-bottom:10px"><label for="assignTo" class="hide">Assign to</label><input id="assignTo" maxlength="120" style="max-width:260px" placeholder="${S.config.user ? "Their email address" : "Their name"}" value="${esc(a?.assignee || "")}">
+      <button class="sm primary">Assign</button>${me() ? `<button type="button" class="sm" data-assign-me>Assign to me</button>` : ""}${a ? `<button type="button" class="sm ghost" data-unassign>Unassign</button>` : ""}</form>` : ""}
+    ${d.comments.length ? `<ol class="comments">${d.comments.map(c => `<li><div class="small"><b>${esc(c.author)}</b> <span class="muted">${esc(c.created_at.slice(0, 16).replace("T", " "))}</span></div><div class="cbody">${esc(c.body)}</div></li>`).join("")}</ol>`
+      : `<p class="muted small" style="margin:0 0 8px">No comments yet. Ask a question or note what you found, so the next person has the context.</p>`}
+    ${reviewer ? `<form id="commentForm">${S.config.user ? "" : `<label for="commentWho">Your name</label><input id="commentWho" maxlength="120" value="${esc(me())}" style="max-width:260px;margin-bottom:6px" required>`}
+      <label for="commentBody" class="hide">Comment</label><textarea id="commentBody" rows="2" maxlength="2000" placeholder="Ask a question or add context for this field" required></textarea>
+      <div class="row" style="margin-top:6px"><span class="muted small">Everyone on the project can see comments. Press <kbd>c</kbd> to write one.</span><span class="spacer"></span><button class="sm primary">Add comment</button></div></form>` : ""}`;
+}
+const fieldRef = () => { const t = S.result.target; return { target_table: t.table.id, target_column: t.column ? t.column.name : null }; };
+async function saveDiscussion(path, body, done) {
+  try {
+    const d = await api(P(path), { method: "POST", body: JSON.stringify({ ...fieldRef(), ...body }) });
+    S.result.discussion = d; $("#discussion").innerHTML = discussionHtml(d); toast(done);
+  } catch (err) { toast(err.message); }
+}
+const assign = name => saveDiscussion("/assign", { assignee: name, by: me() || $("#commentWho")?.value || "" }, name ? `Assigned to ${name}.` : "Unassigned.");
+$("#findOut").addEventListener("submit", e => {
+  e.preventDefault();
+  if (e.target.id === "assignForm") { assign($("#assignTo").value.trim()); return; }
+  if (e.target.id !== "commentForm") return;
+  const author = S.config.user || $("#commentWho").value.trim();
+  if (!S.config.user) store.set("reviewer", author);
+  saveDiscussion("/comments", { body: $("#commentBody").value, author }, "Comment added.");
+});
+$("#findOut").addEventListener("click", e => {
+  if (e.target.closest("[data-assign-open]")) { $("#assignForm").classList.toggle("hide"); $("#assignTo").focus(); }
+  else if (e.target.closest("[data-assign-me]")) assign(me());
+  else if (e.target.closest("[data-unassign]")) assign("");
+});
 
 /* ---------------- decisions ---------------- */
 // pending: { decision, target: {table, column}, source: {table, column} | null, score, rule, after }
@@ -308,6 +359,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "?") { e.preventDefault(); $("#keysDlg").showModal(); return; }
   if (S.queue && (e.key === "s" || e.key === "ArrowRight")) { e.preventDefault(); queueMove(1); return; }
   if (S.queue && e.key === "ArrowLeft") { e.preventDefault(); queueMove(-1); return; }
+  if (e.key === "c" && $("#commentBody")) { e.preventDefault(); $("#commentBody").scrollIntoView({ block: "center" }); $("#commentBody").focus(); return; }
   const sel = { a: '[data-decide="approved"][data-rank="1"]', r: '[data-decide="rejected"][data-rank="1"]', e: '[data-decide="needs_research"][data-rank="1"]', n: '[data-decide="no_source"]', o: "[data-pick-source]" }[e.key];
   const b = sel && $("#findOut").querySelector(sel);
   if (b) { e.preventDefault(); b.click(); }
@@ -337,8 +389,9 @@ async function loadReviews() {
   if (!S.project?.ready) { $("#progressOut").innerHTML = `<div class="empty">Finish project setup first.</div>`; $("#reviewOut").innerHTML = ""; $("#tableProgress").innerHTML = ""; return; }
   $("#importCard").classList.toggle("hide", !can("reviewer"));
   $("#approvedCsv").href = P("/approved.csv"); $("#approvedXlsx").href = P("/approved.xlsx");
-  const [tables, rows, stale] = await Promise.all([api(P("/progress")), api(P("/feedback")), api(P("/stale")).catch(() => [])]);
+  const [tables, rows, stale, assigned] = await Promise.all([api(P("/progress")), api(P("/feedback")), api(P("/stale")).catch(() => []), api(P("/assigned")).catch(() => [])]);
   S.stale = stale; renderStale();
+  S.assigned = assigned; if (S.assignedMine === undefined) S.assignedMine = !!me(); renderAssigned();
   const sum = k => tables.reduce((n, t) => n + t[k], 0);
   const total = sum("columns");
   $("#decisionKpis").innerHTML = [["Target fields", total], ["Mapped", sum("mapped")], ["No source", sum("no_source")], ["Needs research", sum("needs_research")], ["To do", sum("todo")]].map(([k, v]) => `<div class="kpi"><b>${v}</b>${k}</div>`).join("")
@@ -352,6 +405,26 @@ async function loadReviews() {
   $("#reviewOut").innerHTML = rows.length ? `<table class="grid"><thead><tr><th>When</th><th>Target</th><th>Source</th><th>Decision</th><th>Load rule</th><th>By</th><th>Note</th></tr></thead><tbody>${rows.map(r => `<tr><td class="muted">${esc(r.created_at.slice(0, 16).replace("T", " "))}</td><td class="mono">${esc(tableName(r.target_table))}${r.target_column ? "." + esc(r.target_column) : ""}</td><td class="mono">${r.source_table ? esc(tableName(r.source_table)) + (r.source_column ? "." + esc(r.source_column) : "") : "—"}${r.extra_sources ? `<div class="muted small">+ ${esc(r.extra_sources.split("|").join(", "))}</div>` : ""}</td><td>${r.decision === "rejected" ? `<span class="pill" style="color:var(--research);background:var(--research-bg)">Rejected</span>` : statusPill({ approved: "mapped" }[r.decision] || r.decision)}</td><td class="small"><code>${esc(r.transformation || "")}</code></td><td>${esc(r.reviewer)}</td><td class="muted">${esc(r.note)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No decisions yet.</div>`;
   if (S.progressTable) showTableProgress(S.progressTable);
 }
+function renderAssigned() {
+  const all = S.assigned || [], who = me().toLowerCase(), mineOnly = S.assignedMine && who;
+  const mine = all.filter(a => a.assignee.toLowerCase() === who), rows = mineOnly ? mine : all;
+  $("#assignedCard").innerHTML = `<div class="row" style="margin-bottom:6px"><h2 style="margin:0">Assigned fields</h2>
+    <div class="seg" role="group" aria-label="Whose fields">${who ? `<button class="sm" data-assigned-mine="1" aria-pressed="${!!mineOnly}">Mine (${mine.length})</button>` : ""}<button class="sm" data-assigned-mine="0" aria-pressed="${!mineOnly}">Everyone (${all.length})</button></div>
+    <span class="spacer"></span>${rows.length && can("reviewer") ? `<button class="sm primary" data-assigned-queue>Review these one by one</button>` : ""}</div>
+    ${rows.length ? `<div class="scroll"><table class="grid"><thead><tr><th>Target</th><th>Assigned to</th><th>Status</th><th>Latest comment</th><th></th></tr></thead><tbody>${rows.map(a => `<tr>
+      <td class="mono">${esc(a.target_table)}${a.target_column ? "." + esc(a.target_column) : ""}</td><td>${esc(a.assignee)}<div class="muted small">by ${esc(a.assigned_by)}, ${esc(a.assigned_at.slice(0, 10))}</div></td>
+      <td>${statusPill(a.status)}</td><td class="small" style="max-width:340px">${a.last_comment ? `<b>${esc(a.last_comment.author)}:</b> ${esc(a.last_comment.body)}<div class="muted">${plural(a.comments, "comment")}</div>` : `<span class="muted">None</span>`}</td>
+      <td><button class="sm" data-open-t="${esc(a.target_table)}" data-open-c="${esc(a.target_column)}">Open</button></td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="muted small" style="margin:0">Nothing open is assigned${mineOnly ? " to you" : ""}. Assign a field from its Discussion panel on Find a source, for example a field that needs research.</p>`}`;
+}
+$("#assignedCard").addEventListener("click", e => {
+  const m = e.target.closest("[data-assigned-mine]"); if (m) { S.assignedMine = m.dataset.assignedMine === "1"; renderAssigned(); return; }
+  if (e.target.closest("[data-assigned-queue]")) {
+    const who = me().toLowerCase(), rows = (S.assigned || []).filter(a => !(S.assignedMine && who) || a.assignee.toLowerCase() === who);
+    startQueue(S.assignedMine && who ? "your assigned fields" : "assigned fields", rows.map(a => ({ table: a.target_table, column: a.target_column }))); return;
+  }
+  openField(e);
+});
 function renderStale() {
   const st = S.stale || [], card = $("#staleCard");
   card.classList.toggle("hide", !st.length); if (!st.length) { card.innerHTML = ""; return; }
@@ -374,8 +447,8 @@ async function showTableProgress(name) {
   $("#tableProgress").innerHTML = `<div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0" class="mono">${esc(r.table.name)}</h2><span class="spacer"></span>
     ${reviewer && open ? `<button class="sm primary" data-queue-table>Review ${plural(open, "open field")} one by one</button><button class="sm" data-map-table="${esc(r.table.name)}">Review in bulk</button>` : ""}<span class="muted small">Mapping sheet:</span><a class="btn sm" href="${P(`/map-table.xlsx?table=${encodeURIComponent(r.table.id)}`)}">Excel</a><a class="btn sm" href="${P(`/map-table.csv?table=${encodeURIComponent(r.table.id)}`)}">CSV</a><button class="sm ghost" data-close-progress>Close</button></div>
     <div class="scroll"><table class="grid"><thead><tr><th>Target column</th><th>Status</th><th>Source</th><th>How</th><th>Load rule</th><th>By</th><th></th></tr></thead><tbody>${r.columns.map(c => `<tr>
-      <td class="mono"><b>${esc(c.column)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div></td>
-      <td>${statusPill(c.status)}${problemList(c.problems)}</td><td class="mono">${esc(c.source || "—")}${c.extra_sources.length ? `<div class="muted small">+ ${esc(c.extra_sources.join(", "))}</div>` : ""}</td>
+      <td class="mono"><b>${esc(c.column)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div><div class="plain">${profileLine(c.profile)}</div></td>
+      <td>${statusPill(c.status)}${problemList(c.problems)}${c.assignee ? `<div class="small muted">Assigned to ${esc(c.assignee)}</div>` : ""}${c.comments ? `<div class="small muted">${plural(c.comments, "comment")}</div>` : ""}</td><td class="mono">${esc(c.source || "—")}${c.extra_sources.length ? `<div class="muted small">+ ${esc(c.extra_sources.join(", "))}</div>` : ""}</td>
       <td class="small">${esc((c.mapping_type || "").replace("_", " "))}</td><td class="small" style="max-width:280px"><code>${esc(c.transformation)}</code>${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}</td>
       <td class="small muted">${esc(c.reviewer)}${c.decided_at ? `<br>${esc(c.decided_at.slice(0, 10))}` : ""}</td>
       <td><button class="sm" data-open-t="${esc(r.table.name)}" data-open-c="${esc(c.column)}">Open</button></td></tr>`).join("")}</tbody></table></div></div>`;
@@ -403,6 +476,65 @@ async function importReview(file) {
   } catch (err) { $("#importMsg").innerHTML = `<span class="err">${esc(err.message)}</span>`; }
 }
 $("#importFile").addEventListener("change", e => importReview(e.target.files[0]));
+
+/* ---------------- source browser ---------------- */
+async function loadSources() {
+  if (!S.project?.ready) { $("#srcTables").innerHTML = `<div class="empty">Finish project setup first.</div>`; $("#srcDetail").innerHTML = ""; return; }
+  $("#usageCsv").href = P("/source-usage.csv");
+  try { S.srcTables = await api(P("/source-usage")); } catch (err) { $("#srcTables").innerHTML = `<div class="err">${esc(err.message)}</div>`; return; }
+  renderSrcTables();
+  if (S.srcTable) showSourceTable(S.srcTable);
+}
+function renderSrcTables() {
+  const q = $("#srcFilter").value.trim().toLowerCase(), unusedOnly = $("#srcUnusedOnly").checked;
+  const rows = (S.srcTables || []).filter(t => (!q || t.table.toLowerCase().includes(q) || (t.logical_name || "").toLowerCase().includes(q)) && (!unusedOnly || t.unused));
+  const total = (S.srcTables || []).reduce((n, t) => n + t.columns, 0), used = (S.srcTables || []).reduce((n, t) => n + t.used, 0);
+  $("#srcTables").innerHTML = `<p class="muted small" style="margin:0 0 8px">${used} of ${plural(total, "source column")} feed at least one target field.</p>`
+    + (rows.length ? `<table class="grid"><thead><tr><th>Source table</th><th class="num">Columns</th><th style="min-width:160px">Used</th><th class="num">Not used</th><th></th></tr></thead><tbody>${rows.map(t => `<tr>
+    <td class="mono">${esc(t.table)}${t.logical_name ? `<div class="muted small plain">${esc(t.logical_name)}</div>` : ""}</td><td class="num">${t.columns}</td>
+    <td><div class="bar" style="margin:4px 0"><span style="width:${t.columns ? 100 * t.used / t.columns : 0}%"></span></div><span class="small muted">${t.used} of ${t.columns}${t.table_feeds ? ` · table feeds ${plural(t.table_feeds, "target table")}` : ""}</span></td>
+    <td class="num">${t.unused}</td><td><button class="sm" data-src-table="${esc(t.id)}">Browse</button></td></tr>`).join("")}</tbody></table>` : `<div class="empty">No tables match.</div>`);
+}
+async function showSourceTable(id) {
+  S.srcTable = id;
+  try { S.srcDetail = await api(P(`/source-usage?table=${encodeURIComponent(id)}`)); } catch { S.srcTable = null; $("#srcDetail").innerHTML = ""; return; }
+  renderSourceTable();
+}
+function renderSourceTable() {
+  const r = S.srcDetail, unusedOnly = $("#srcColUnused")?.checked || false, t = r.table;
+  const cols = r.columns.filter(c => !unusedOnly || !c.feeds.length), unused = r.columns.filter(c => !c.feeds.length).length;
+  const feed = f => `<div class="feed">${statusPill(f.status)} <button class="linkish mono" data-open-t="${esc(f.target_table)}" data-open-c="${esc(f.target_column)}">${esc(f.target_table.split(".").pop())}${f.target_column ? "." + esc(f.target_column) : ""}</button>${f.role === "additional" ? ` <span class="muted small">(one of several sources)</span>` : ""}${f.transformation ? `<div class="small"><code>${esc(f.transformation)}</code></div>` : ""}</div>`;
+  $("#srcDetail").innerHTML = `<div class="card"><div class="row" style="margin-bottom:4px"><h2 style="margin:0" class="mono">${esc(t.name)}</h2><span class="spacer"></span>
+      <button class="sm" data-profile-sql>Profile query</button><button class="sm ghost" data-close-src>Close</button></div>
+    <p class="muted small" style="margin-top:0">${esc([t.logical_name, t.description].filter(Boolean).join(" — "))}</p>
+    ${r.feeds.length ? `<div class="small" style="margin-bottom:8px"><b>Whole table feeds:</b> ${r.feeds.map(feed).join("")}</div>` : ""}
+    <label class="toggle"><input type="checkbox" id="srcColUnused" ${unusedOnly ? "checked" : ""}> Only columns nothing uses (${unused})</label>
+    <div class="scroll"><table class="grid"><thead><tr><th>Source column</th><th>Feeds</th></tr></thead><tbody>${cols.map(c => `<tr>
+      <td class="mono" style="min-width:240px"><b>${esc(c.name)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div>${c.description ? `<div class="small plain">${esc(c.description)}</div>` : ""}<div class="plain">${profileLine(c.profile)}</div></td>
+      <td>${c.feeds.length ? c.feeds.map(feed).join("") : `<span class="muted small">Not used by any target field yet</span>`}</td></tr>`).join("") || `<tr><td colspan="2" class="empty">Every column feeds a target field.</td></tr>`}</tbody></table></div></div>`;
+}
+$("#srcFilter").addEventListener("input", renderSrcTables);
+$("#srcUnusedOnly").addEventListener("change", renderSrcTables);
+$("#srcTables").addEventListener("click", e => { const b = e.target.closest("[data-src-table]"); if (b) showSourceTable(b.dataset.srcTable).then(() => $("#srcDetail").scrollIntoView({ behavior: "smooth" })); });
+$("#srcDetail").addEventListener("change", e => { if (e.target.id === "srcColUnused") renderSourceTable(); });
+$("#srcDetail").addEventListener("click", async e => {
+  if (e.target.closest("[data-close-src]")) { S.srcTable = null; $("#srcDetail").innerHTML = ""; return; }
+  if (e.target.closest("[data-profile-sql]")) {
+    const t = S.srcDetail.table;
+    try {
+      const res = await fetch(P(`/profile-sql?table=${encodeURIComponent(t.id)}`), { headers: { "X-Schema-Compass": "1" } });
+      if (!res.ok) throw new Error(res.statusText);
+      $("#sqlFor").textContent = `Profiles every column of ${t.name} in ${t.platform === "DATABRICKS" ? "Databricks" : "Snowflake"} SQL. Run it where you have access, check the result, save it as CSV, and upload it under Project setup → Column profiles.`;
+      $("#sqlText").value = await res.text(); $("#sqlDlg").showModal();
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  openField(e);
+});
+$("#sqlCopy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("#sqlText").value); toast("Query copied."); }
+  catch { $("#sqlText").select(); toast("Select all and copy the query."); }
+});
 
 /* ---------------- bulk ---------------- */
 const RECORDED = { Mapped: "mapped", "No source": "no_source", "Needs research": "needs_research" };
@@ -504,7 +636,7 @@ function renderSetup() {
   if (!p) {
     $("#setupTitle").textContent = "Create your first project";
     $("#setupLead").textContent = "Select New in the top bar to create a project, then upload metadata.";
-    ["#srcCard", "#tgtCard", "#docCard"].forEach(s => $(s).innerHTML = ""); return;
+    ["#srcCard", "#tgtCard", "#docCard", "#profileCard"].forEach(s => $(s).innerHTML = ""); return;
   }
   $("#setupTitle").textContent = p.name;
   $("#setupLead").innerHTML = esc((p.description ? p.description + " " : "") + (p.ready ? "This project is ready. Replace files at any time; changes apply immediately." : "Upload metadata for both organizations to start matching."))
@@ -522,6 +654,12 @@ function renderSetup() {
     const rep = p[`${side}_report`]; if (rep && rep.platforms?.length === 1) $(`#${side}Platform`).value = rep.platforms[0];
     $(`#${side}File`).addEventListener("change", e => uploadMeta(side, e.target.files[0]));
     dropzone(document.querySelector(`.drop[data-side=${side}]`), f => uploadMeta(side, f));
+  });
+  $("#profileCard").innerHTML = profileCard();
+  if (can("owner")) ["source", "target"].forEach(side => {
+    const drop = document.querySelector(`.drop[data-profile=${side}]`); if (!drop) return;
+    $(`#${side}ProfFile`).addEventListener("change", e => uploadProfile(side, e.target.files[0]));
+    dropzone(drop, f => uploadProfile(side, f));
   });
   if (can("reviewer")) {
     $("#docFile").addEventListener("change", e => uploadDoc(e.target.files[0]));
@@ -574,6 +712,35 @@ async function uploadMeta(side, file) {
   }
   catch (err) { $(`#${side}Msg`).innerHTML = `<span class="err">${esc(err.message)}</span>`; }
 }
+function profileCard() {
+  const p = S.project, owner = can("owner");
+  const side = (s, label) => {
+    const rep = p[`${s}_profile_report`];
+    return `<div><h3>${label}</h3>${rep ? `<div class="small"><b>${rep.columns}</b> column${rep.columns === 1 ? "" : "s"} profiled${rep.with_samples ? `, ${rep.with_samples} with examples` : ""} <span class="muted">· ${esc(rep.file)} · ${esc(rep.uploaded_at.slice(0, 10))}</span>
+        ${rep.unmatched ? `<div class="muted">${plural(rep.unmatched, "row")} didn't match a column${rep.unmatched_examples?.length ? `, e.g. ${esc(rep.unmatched_examples.slice(0, 3).join(", "))}` : ""}.</div>` : ""}</div>` : `<div class="muted small">None uploaded.</div>`}
+      ${owner && p[`${s}_ready`] ? `<div class="drop" data-profile="${s}">${rep ? "Replace: drop" : "Drop"} a profile file here or <label for="${s}ProfFile" style="display:inline;color:var(--accent);cursor:pointer;font-size:inherit">browse</label><input type="file" id="${s}ProfFile" accept=".csv,.xlsx" class="hide"></div>
+        ${rep ? `<button class="sm ghost" data-rm-profile="${s}">Remove ${s} profiles</button>` : ""}<div class="small" id="${s}ProfMsg"></div>` : owner ? `<div class="muted small">Upload the ${s} metadata first.</div>` : ""}</div>`;
+  };
+  return `<h2>Column profiles <span class="muted" style="font-weight:400">(optional)</span></h2>
+    <p class="muted small" style="margin-top:0">A few statistics per column (rows, share empty, distinct values, range and a few examples) shown next to each candidate, so you can confirm a mapping at a glance. Schema Compass never reads your data: an owner runs a query, checks the result and uploads it. Get a ready-made query for any table under <a href="#sources">Sources</a> → Profile query, or <a href="#" data-profile-template>download a template</a>. Leave example values out for sensitive columns.</p>
+    <div class="cols2">${side("source", "Source")}${side("target", "Target")}</div>`;
+}
+async function uploadProfile(side, file) {
+  if (!file) return;
+  $(`#${side}ProfMsg`).textContent = "Reading " + file.name + "…";
+  const fd = new FormData(); fd.append("file", file);
+  try { const r = await api(P(`/profiles/${side}`), { method: "POST", body: fd }); S.project = await api(P("")); renderSetup(); toast(`Profiled ${plural(r.columns, "column")}${r.unmatched ? `; ${r.unmatched} unmatched` : ""}.`); }
+  catch (err) { $(`#${side}ProfMsg`).innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+}
+$("#profileCard").addEventListener("click", async e => {
+  if (e.target.closest("[data-profile-template]")) {
+    e.preventDefault();
+    const blob = new Blob(["table_name,column_name,row_count,null_pct,distinct_count,min_value,max_value,sample_values\nSALES.ORDERS,ORDER_ID,120000,0,120000,1,120000,\nSALES.ORDERS,STATUS,120000,0.4,5,CANCELLED,SHIPPED,OPEN|SHIPPED|CANCELLED\n"], { type: "text/csv" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "column_profile_template.csv"; a.click(); return;
+  }
+  const rm = e.target.closest("[data-rm-profile]"); if (!rm || !confirm(`Remove the ${rm.dataset.rmProfile} column profiles?`)) return;
+  try { await api(P(`/profiles/${rm.dataset.rmProfile}`), { method: "DELETE" }); S.project = await api(P("")); renderSetup(); toast("Profiles removed."); } catch (err) { toast(err.message); }
+});
 async function uploadDoc(file) {
   if (!file) return;
   $("#docsMsg").textContent = "Reading " + file.name + "…";

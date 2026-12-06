@@ -31,7 +31,23 @@ CREATE TABLE IF NOT EXISTS decisions (
     target_datatype TEXT NOT NULL DEFAULT '', source_datatype TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS decisions_pair ON decisions(target_table, target_column, source_table, source_column, id);
+CREATE TABLE IF NOT EXISTS comments (
+    id INTEGER PRIMARY KEY,
+    target_table TEXT NOT NULL, target_column TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL, body TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS comments_field ON comments(target_table, target_column, id);
+CREATE TABLE IF NOT EXISTS assignments (
+    id INTEGER PRIMARY KEY,
+    target_table TEXT NOT NULL, target_column TEXT NOT NULL DEFAULT '',
+    assignee TEXT NOT NULL DEFAULT '', assigned_by TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS assignments_field ON assignments(target_table, target_column, id);
 """
+MAX_COMMENT = 2000
+MAX_ASSIGNEE = 120
 ADDED_COLUMNS = ("target_datatype", "source_datatype")
 COLUMNS = ("id, target_table, target_column, source_table, source_column, decision, confidence, reviewer, note, "
            "created_at")
@@ -156,6 +172,61 @@ class FeedbackStore:
             if key not in current or row["id"] > current[key]["id"]:
                 current[key] = row
         return {k: dict(v, status=STATUS[v["decision"]]) for k, v in current.items()}
+
+    # ------------------------------------------------------- discussion
+    def _write(self, table: str, values: dict) -> dict:
+        names = ", ".join(values)
+        with closing(self._connect()) as db, db:
+            cursor = db.execute(f"INSERT INTO {table}({names}) VALUES ({', '.join('?' * len(values))})",
+                                tuple(values.values()))
+            row = dict(db.execute(f"SELECT * FROM {table} WHERE id = ?", (cursor.lastrowid,)).fetchone())
+        if self.on_write:
+            self.on_write(self.path)
+        return row
+
+    def add_comment(self, *, target_table: str, target_column: str | None, author: str, body: str) -> dict:
+        """Append a comment to a target field's discussion. Comments are never edited or deleted."""
+        body, author = (body or "").strip(), (author or "").strip()
+        if not author:
+            raise ValueError("Your name is required.")
+        if not body:
+            raise ValueError("Write a comment first.")
+        if len(body) > MAX_COMMENT:
+            raise ValueError(f"Comments are limited to {MAX_COMMENT} characters.")
+        return self._write("comments", dict(target_table=target_table, target_column=target_column or "",
+                                            author=author, body=body))
+
+    def comments(self, target_table: str, target_column: str | None) -> list[dict]:
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(
+                "SELECT * FROM comments WHERE target_table = ? AND target_column = ? ORDER BY id",
+                (target_table, target_column or ""))]
+
+    def comment_summary(self) -> dict[tuple[str, str], dict]:
+        """Per field: how many comments, and the latest one."""
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT c.*, n.total FROM comments c JOIN (SELECT target_table, target_column, count(*) AS total, "
+                "max(id) AS last FROM comments GROUP BY target_table, target_column) n ON c.id = n.last")
+            return {(r["target_table"], r["target_column"]): dict(r) for r in rows}
+
+    def assign(self, *, target_table: str, target_column: str | None, assignee: str, assigned_by: str) -> dict:
+        """Assign a field to someone (an empty assignee clears it). The history is kept."""
+        assignee, assigned_by = (assignee or "").strip(), (assigned_by or "").strip()
+        if not assigned_by:
+            raise ValueError("Your name is required.")
+        if len(assignee) > MAX_ASSIGNEE:
+            raise ValueError(f"Assignee names are limited to {MAX_ASSIGNEE} characters.")
+        return self._write("assignments", dict(target_table=target_table, target_column=target_column or "",
+                                               assignee=assignee, assigned_by=assigned_by))
+
+    def assignments(self) -> dict[tuple[str, str], dict]:
+        """The current assignee of each assigned field."""
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT a.* FROM assignments a WHERE a.id = (SELECT max(b.id) FROM assignments b "
+                "WHERE b.target_table = a.target_table AND b.target_column = a.target_column)")
+            return {(r["target_table"], r["target_column"]): dict(r) for r in rows if r["assignee"]}
 
     def s2t_rows(self) -> list[dict]:
         """Every settled field (mapped or confirmed as having no source), one row each."""

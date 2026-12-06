@@ -12,7 +12,7 @@
   <div class="topbar-in">
     <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="var(--accent)"/><path d="M16 6l4 10-4 10-4-10z" fill="var(--accent-ink)"/></svg>Schema Compass</div>
     <nav class="views" aria-label="Sections">
-      <a href="#find">Find a source</a><a href="#bulk">Bulk mapping</a><a href="#reviews">Decisions</a><a href="#setup">Project setup</a>
+      <a href="#find">Find a source</a><a href="#bulk">Bulk mapping</a><a href="#sources">Sources</a><a href="#reviews">Decisions</a><a href="#setup">Project setup</a>
     </nav>
     <span class="userchip" id="userChip"></span>
     <div class="proj"><label for="projectSel" class="hide">Project</label><select id="projectSel" aria-label="Project"></select>
@@ -61,6 +61,16 @@
   <div id="bulkOut"></div>
 </section>
 
+<!-- SOURCES -->
+<section data-view="sources" class="hide">
+  <h1>Source browser</h1>
+  <p class="lead">Browse the source system's tables and columns, see which target fields each column feeds, and find columns nothing maps to yet. Useful for impact checks ("can we drop this column?") and for spotting data that was missed.</p>
+  <div class="card"><div class="row" style="margin-bottom:8px"><label for="srcFilter" class="hide">Filter source tables</label><input id="srcFilter" placeholder="Filter tables by name or business name" style="max-width:340px" autocomplete="off">
+    <label class="toggle"><input type="checkbox" id="srcUnusedOnly"> Only tables with unused columns</label><span class="spacer"></span><a class="btn sm" id="usageCsv">Download column usage (CSV)</a></div>
+    <div class="scroll" id="srcTables"></div></div>
+  <div id="srcDetail"></div>
+</section>
+
 <!-- REVIEWS -->
 <section data-view="reviews" class="hide">
   <h1>Progress and decisions</h1>
@@ -69,6 +79,7 @@
     <div class="kpis" id="decisionKpis"></div>
     <div class="scroll" id="progressOut"></div></div>
   <div class="card hide" id="staleCard"></div>
+  <div class="card" id="assignedCard"></div>
   <div id="tableProgress"></div>
   <div class="card" id="importCard"><h2>Import a reviewed spreadsheet</h2>
     <p class="muted small" style="margin-top:0">Download a table's mapping sheet, fill in <code>reviewer_status</code> (Mapped, No source, Needs research or Rejected) and optionally <code>mapped_source_table</code>, <code>mapped_source_column</code>, <code>transformation</code> and <code>notes</code>, then drop it here. Blank statuses are skipped, and rows that match the recorded decision aren't repeated.</p>
@@ -99,6 +110,7 @@
     </tbody></table>
     <p class="small muted">Tip: export straight from <code>INFORMATION_SCHEMA.COLUMNS</code> in Snowflake or Databricks, then add business names and descriptions from your data dictionary. Descriptions improve matching the most.</p>
   </details>
+  <div class="card" id="profileCard"></div>
   <div class="card" id="shareCard"></div>
   <div class="card" id="dangerCard"><h2>Danger zone</h2><div class="row"><span class="muted small">Hides this project. Its files are kept and an administrator can restore it.</span><span class="spacer"></span><button class="sm" id="deleteProject">Delete project</button></div></div>
 </section>
@@ -141,12 +153,21 @@
       <tr><td><kbd>e</kbd></td><td>Mark as needs research</td></tr>
       <tr><td><kbd>n</kbd></td><td>No source needed</td></tr>
       <tr><td><kbd>o</kbd></td><td>Choose a different source</td></tr>
+      <tr><td><kbd>c</kbd></td><td>Write a comment on the field</td></tr>
       <tr><td><kbd>s</kbd> or <kbd>→</kbd></td><td>Skip to the next field (review queue)</td></tr>
       <tr><td><kbd>←</kbd></td><td>Previous field (review queue)</td></tr>
       <tr><td><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd></td><td>Save in the decision window</td></tr>
       <tr><td><kbd>?</kbd></td><td>Show this list</td></tr>
     </tbody></table>
     <div class="actions" style="justify-content:flex-end"><button class="primary" value="ok">Close</button></div>
+  </form>
+</dialog>
+<dialog id="sqlDlg" style="max-width:760px">
+  <form method="dialog">
+    <h2>Profile query</h2>
+    <p class="muted small" id="sqlFor" style="margin-top:0"></p>
+    <textarea id="sqlText" rows="14" class="mono small" readonly aria-label="Profile query"></textarea>
+    <div class="actions" style="justify-content:flex-end"><button type="button" id="sqlCopy">Copy</button><button class="primary" value="ok">Close</button></div>
   </form>
 </dialog>
 <dialog id="projectDlg" style="max-width:680px">
