@@ -21,6 +21,8 @@ from .feedback import MAX_ASSIGNEE, MAX_COMMENT, MAX_EXTRA_SOURCES, S2T_COLUMNS,
 from .profiles import profile_key, profile_sql
 from .signoff import (FIELD_COLUMNS, MAX_NOTE, VALUE_COLUMNS, compare, describe, field_rows, info_rows, snapshot,
                       value_rows)
+from .quality import MAX_ALLOWED, normalize as normalize_quality, suggestions as quality_suggestions, \
+    summary as quality_summary
 from .value_maps import MAX_ENTRIES, normalize as normalize_values, parse_rows as value_rows_from, \
     summary as map_summary
 from .table_rules import (JOIN_TYPES, MAX_JOINS, for_display, join_text, load_sql, normalize_rules,
@@ -131,6 +133,22 @@ class ValueMapRequest(BaseModel):
 
 
 # No source_table column: an S2T workbook reloaded as a reference reads every tab, and these aren't mappings.
+class QualityRequest(BaseModel):
+    target_table: str = Field(max_length=500)
+    target_column: str = Field(min_length=1, max_length=300)
+    required: bool = False
+    unique: bool = False
+    allowed: list[str] = Field(default_factory=list, max_length=MAX_ALLOWED)
+    pattern: str = Field(default="", max_length=300)
+    min: str = Field(default="", max_length=200)
+    max: str = Field(default="", max_length=200)
+    max_length: int | None = None
+    note: str = Field(default="", max_length=500)
+    author: str = Field(default="", max_length=120)
+
+
+QUALITY_COLUMNS = ["target_table", "target_column", "data_type", "required", "unique", "allowed_values", "pattern",
+                   "minimum", "maximum", "max_length", "note", "set_by", "set_at"]
 VALUE_MAP_COLUMNS = ["target_table", "target_column", "reads_from", "source_value", "target_value", "other_values"]
 
 
@@ -287,7 +305,8 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         recorded = e.feedback.field_statuses().get((target.id, field.name if field else ""))
         if recorded:
             recorded = dict(recorded, problems=decision_problems(e, recorded),
-                            value_map=map_summary(e.feedback.value_maps().get((target.id, recorded["target_column"]))))
+                            value_map=map_summary(e.feedback.value_maps().get((target.id, recorded["target_column"]))),
+                            quality=quality_summary(e.feedback.quality_rules().get((target.id, recorded["target_column"]))))
         return recorded
 
     def decision_problems(e, row: dict) -> list[str]:
@@ -390,7 +409,8 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
     def current_snapshot(e, target, statuses=None, rules=None) -> dict:
         statuses = statuses if statuses is not None else e.feedback.field_statuses()
         rules = rules if rules is not None else e.feedback.table_rules()
-        return snapshot(target, statuses, (rules.get(target.id) or {}).get("rules"), e.feedback.value_maps())
+        return snapshot(target, statuses, (rules.get(target.id) or {}).get("rules"), e.feedback.value_maps(),
+                        e.feedback.quality_rules())
 
     def signoff_state(e, target, latest=None, current=None) -> dict:
         """The latest signed-off version of a table, and whether the mapping still matches it."""
@@ -458,6 +478,47 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             rows += [dict(target_table=display_table(tt), target_column=tc,
                           reads_from=f"{display_table(row['source_table'])}.{row['source_column']}"
                           if row.get("source_table") else "", source_value=x["source"], target_value=x["target"], other_values=other) for x in vm["entries"]]
+        return rows
+
+    def mapped_source(e, row: dict):
+        """The source table and column a mapped decision reads, or (None, None)."""
+        if row.get("status") != "mapped" or not row.get("source_table"):
+            return None, None
+        try:
+            table = e.source.find_table(row["source_table"])
+            return table, table.column(row["source_column"])
+        except ValueError:
+            return None, None
+
+    def quality_view(e, p, target, field) -> dict:
+        """A field's data quality rules, what a profile or value mapping suggests, and what to watch for."""
+        row = e.feedback.field_statuses().get((target.id, field.name)) or {}
+        current = e.feedback.quality_rules().get((target.id, field.name))
+        table, col = mapped_source(e, row)
+        profile = p.profiles("source").get(profile_key(table, col.name)) if col is not None else None
+        value_map = e.feedback.value_maps().get((target.id, field.name))
+        warnings = []
+        if (current or {}).get("required") and row.get("status") not in ("mapped", "no_source"):
+            warnings.append("Required, but the field isn't mapped yet: until it is, every row fails this rule.")
+        elif (current or {}).get("required") and row.get("status") == "no_source" and not row.get("transformation"):
+            warnings.append("Required, but the decision says there's no source and no rule fills it.")
+        if (current or {}).get("allowed") and value_map and value_map.get("default_kind") == "keep":
+            warnings.append("The value mapping keeps unlisted source values, so they may not be in the allowed list.")
+        return dict(field=dict(table=target.name, table_id=target.id, column=field.name, data_type=field.data_type or ""),
+                    status=row.get("status", "todo"), rules=current, summary=quality_summary(current),
+                    suggested=quality_suggestions(profile, value_map, field.data_type), warnings=warnings,
+                    source=dict(table=table.name, column=col.name) if col is not None else None)
+
+    def quality_rows(e) -> list[dict]:
+        rows, catalog = [], {t.id: t for t in e.target.tables}
+        for (tt, tc), r in sorted(e.feedback.quality_rules().items()):
+            column = catalog[tt].column(tc) if tt in catalog else None
+            rows.append(dict(target_table=display_table(tt), target_column=tc,
+                             data_type=(column.data_type if column is not None else "") or "",
+                             required="yes" if r.get("required") else "", unique="yes" if r.get("unique") else "",
+                             allowed_values=", ".join(r.get("allowed") or []), pattern=r.get("pattern", ""),
+                             minimum=r.get("min", ""), maximum=r.get("max", ""), max_length=r.get("max_length") or "",
+                             note=r.get("note", ""), set_by=r["author"], set_at=r["created_at"]))
         return rows
 
     def need_ai(rerank: bool, user: Principal | None = None, role: str | None = None):
@@ -886,7 +947,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         if table.strip():
             target, _ = resolve(e, table, None)
             owners, talk, profiles = e.feedback.assignments(), e.feedback.comment_summary(), p.profiles("target")
-            maps = e.feedback.value_maps()
+            maps, quality = e.feedback.value_maps(), e.feedback.quality_rules()
             columns = []
             for c in target.columns:
                 r = statuses.get((target.id, c.name)) or {}
@@ -902,7 +963,8 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                     assignee=(owners.get((target.id, c.name)) or {}).get("assignee", ""),
                                     comments=(talk.get((target.id, c.name)) or {}).get("total", 0),
                                     profile=profiles.get(profile_key(target, c.name)),
-                                    value_map=map_summary(maps.get((target.id, c.name)))))
+                                    value_map=map_summary(maps.get((target.id, c.name))),
+                                    quality=quality_summary(quality.get((target.id, c.name)))))
             table_status = statuses.get((target.id, ""))
             return dict(table=target.to_dict(), table_status=table_status, columns=columns)
         tables, signed, rules = [], e.feedback.latest_signoffs(), e.feedback.table_rules()
@@ -949,7 +1011,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         saved = e.feedback.table_rules().get(target.id)
         try:
             sql = load_sql(target, saved["rules"] if saved else None, e.feedback.field_statuses(), e.source,
-                           e.feedback.value_maps())
+                           e.feedback.value_maps(), e.feedback.quality_rules())
         except ValueError as error:
             raise HTTPException(409, str(error))
         headers = {}
@@ -1007,6 +1069,28 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         name = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{target.short_name}_{field.name}")
         return Response(to_csv(rows, ["source_value", "target_value"]), media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="values_{name}.csv"'})
+
+    @app.get("/api/projects/{pid}/quality-rules")
+    def get_quality(pid: str, table: str, column: str, request: Request):
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        return quality_view(e, p, *value_field(e, table, column))
+
+    @app.put("/api/projects/{pid}/quality-rules")
+    def put_quality(pid: str, body: QualityRequest, request: Request):
+        """Save a field's data quality rules. Saving none clears them; earlier versions are kept."""
+        user, p, _ = access(request, pid, "reviewer")
+        limit(user, "write")
+        e = engine(p)
+        target, field = value_field(e, body.target_table, body.target_column)
+        author = actor(user, body.author)
+        try:
+            rules = normalize_quality(body.model_dump(), field.data_type)
+            e.feedback.save_quality_rules(target_table=target.id, target_column=field.name, rules=rules, author=author)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        p.audit(author, "quality_rules_saved", target=f"{target.id}.{field.name}", rules=quality_summary(rules))
+        return quality_view(e, p, target, field)
 
     @app.get("/api/projects/{pid}/signoffs")
     def get_signoffs(pid: str, table: str, request: Request):
@@ -1294,6 +1378,9 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                       grain=r["grain"], notes=r["notes"], saved_by=saved[t.id]["author"],
                                       saved_at=saved[t.id]["created_at"]))
             sheets.append(("Table rules", RULE_COLUMNS, rule_rows))
+        checks = quality_rows(e)
+        if checks:
+            sheets.append(("Data quality rules", QUALITY_COLUMNS, checks))
         values = value_map_rows(e)
         if values:
             sheets.append(("Value mappings", VALUE_MAP_COLUMNS, values))

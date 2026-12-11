@@ -65,6 +65,12 @@ CREATE TABLE IF NOT EXISTS value_maps (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS value_maps_field ON value_maps(target_table, target_column, id);
+CREATE TABLE IF NOT EXISTS quality_rules (
+    id INTEGER PRIMARY KEY,
+    target_table TEXT NOT NULL, target_column TEXT NOT NULL, rules TEXT NOT NULL, author TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS quality_rules_field ON quality_rules(target_table, target_column, id);
 """
 MAX_COMMENT = 2000
 MAX_ASSIGNEE = 120
@@ -288,6 +294,30 @@ class FeedbackStore:
                 if value_map.get("entries"):
                     out[(r["target_table"], r["target_column"])] = dict(
                         value_map, author=r["author"], created_at=r["created_at"], versions=r["versions"])
+            return out
+
+    # ------------------------------------------------------- data quality rules
+    def save_quality_rules(self, *, target_table: str, target_column: str, rules: dict, author: str) -> dict:
+        """Save a field's data quality rules ({} clears them). Earlier versions are kept."""
+        author = (author or "").strip()
+        if not author:
+            raise ValueError("Your name is required.")
+        row = self._write("quality_rules", dict(target_table=target_table, target_column=target_column,
+                                                rules=json.dumps(rules), author=author))
+        return dict(row, rules=rules)
+
+    def quality_rules(self) -> dict[tuple[str, str], dict]:
+        """The current rules of each field that has any, keyed by (target table id, column)."""
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT q.*, n.versions FROM quality_rules q JOIN (SELECT target_table, target_column, count(*) AS "
+                "versions, max(id) AS last FROM quality_rules GROUP BY target_table, target_column) n ON q.id = n.last")
+            out = {}
+            for r in rows:
+                rules = json.loads(r["rules"])
+                if rules:
+                    out[(r["target_table"], r["target_column"])] = dict(
+                        rules, author=r["author"], created_at=r["created_at"], versions=r["versions"])
             return out
 
     # ------------------------------------------------------- sign-off

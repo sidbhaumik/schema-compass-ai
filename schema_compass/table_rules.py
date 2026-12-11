@@ -14,6 +14,7 @@ from datetime import date
 from .catalog import Catalog, Column, Table
 from .feedback import display_table
 from .text import type_family
+from .quality import check_columns
 from .value_maps import case_expression, source_list, summary as map_summary
 
 JOIN_TYPES = ("inner", "left", "full")
@@ -291,7 +292,7 @@ def _select_lines(target: Table, statuses: dict, source: Catalog, aliases: dict[
 
 
 def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog,
-             value_maps: dict | None = None) -> str:
+             value_maps: dict | None = None, quality: dict | None = None) -> str:
     """A draft load query in the source platform's SQL, followed by checks to run on its result."""
     saved = bool(rules)
     rules = rules or suggested_rules(statuses, target, source)
@@ -329,6 +330,13 @@ def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog,
               f"-- {lang} SQL, run against the source. It is a draft: read every line marked TODO or check.",
               f"-- Fields: {counts['mapped']} mapped, {counts['no_source']} with no source, {counts['open']} still open. "
               f"{todo} TODO{'s' if todo != 1 else ''}."]
+    for column in target.columns:
+        required = (quality or {}).get((target.id, column.name), {}) or {}
+        row = statuses.get((target.id, column.name)) or {}
+        if required.get("required") and row.get("status") != "mapped" and not (
+                row.get("status") == "no_source" and is_expression(row.get("transformation") or "")):
+            header.append(f"-- Warning: {column.name} is required but nothing fills it yet, so the quality check "
+                          "will count every row.")
     if not saved:
         header.append("-- No table rules saved yet: FROM uses the table most mapped fields read from. Add the joins "
                       "under Table rules.")
@@ -362,6 +370,13 @@ def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog,
                                      else "."),
                    _end(f"SELECT {ref} AS source_value, COUNT(*) AS row_count\n{from_part}\nWHERE "
                         + "\n  AND ".join(where) + f"\nGROUP BY {ref}\nORDER BY row_count DESC\nLIMIT 50")]
+        number += 1
+    field_rules = {c.name: (quality or {}).get((target.id, c.name)) for c in target.columns}
+    counts_sql = [expr for c in target.columns if field_rules[c.name]
+                  for expr in check_columns(c.name, q(c.name), field_rules[c.name], c.data_type, platform)]
+    if counts_sql:
+        checks += ["", f"-- {number}. Data quality rules. Every count should be 0.",
+                   f"WITH load AS (\n{load}\n)\nSELECT\n    " + ",\n    ".join(counts_sql) + "\nFROM load;"]
         number += 1
     target_lang = "Databricks" if target.platform == "DATABRICKS" else "Snowflake"
     checks += ["", f"-- After the load, in {target_lang}: this should match load_rows.",

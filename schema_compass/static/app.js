@@ -166,6 +166,7 @@ function recordedLine(rec) {
   const extra = rec.extra_sources ? ` + ${rec.extra_sources.split("|").join(", ")}` : "";
   return `<div class="recorded">${statusPill(rec.status)} <b>Decision on record:</b> ${rec.status === "mapped" ? `from <span class="mono">${esc(src + extra)}</span>` : rec.status === "no_source" ? "no source in the source system" : `needs research${src ? ` (<span class="mono">${esc(src)}</span>)` : ""}`}${rec.mapping_type ? ` · ${esc(rec.mapping_type.replace("_", " "))}` : ""} · ${esc(rec.reviewer)}, ${esc(rec.created_at.slice(0, 10))}
     ${rec.transformation ? `<div class="small">Load rule: <code>${esc(rec.transformation)}</code></div>` : ""}${rec.note ? `<div class="small muted">${esc(rec.note)}</div>` : ""}
+    ${rec.quality || can("reviewer") ? `<div class="small" style="margin-top:4px">Quality rules: <span data-quality-summary>${esc(rec.quality || "none")}</span> <button type="button" class="linkish" data-quality-t="${esc(rec.target_table)}" data-quality-c="${esc(rec.target_column)}">${rec.quality ? "View or edit" : "Add rules"}</button></div>` : ""}
     ${rec.status === "mapped" && (rec.value_map || can("reviewer")) ? `<div class="small" style="margin-top:4px">Value mapping: <span data-values-summary>${esc(rec.value_map || "none")}</span> <button type="button" class="linkish" data-values-t="${esc(rec.target_table)}" data-values-c="${esc(rec.target_column)}">${rec.value_map ? "View or edit" : "Add codes to translate"}</button></div>` : ""}
     ${rec.problems?.length ? `<div class="warnbox"><b>Recheck this decision.</b> The metadata changed since it was recorded:<ul class="problems">${rec.problems.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}</div>`;
 }
@@ -252,6 +253,7 @@ $("#findOut").addEventListener("submit", e => {
 });
 $("#findOut").addEventListener("click", e => {
   const vb = e.target.closest("[data-values-t]"); if (vb) { openValues(vb.dataset.valuesT, vb.dataset.valuesC); return; }
+  const qb = e.target.closest("[data-quality-t]"); if (qb) { openQuality(qb.dataset.qualityT, qb.dataset.qualityC); return; }
   if (e.target.closest("[data-assign-open]")) { $("#assignForm").classList.toggle("hide"); $("#assignTo").focus(); }
   else if (e.target.closest("[data-assign-me]")) assign(me());
   else if (e.target.closest("[data-unassign]")) assign("");
@@ -452,11 +454,11 @@ async function showTableProgress(name) {
     ${reviewer && open ? `<button class="sm primary" data-queue-table>Review ${plural(open, "open field")} one by one</button><button class="sm" data-map-table="${esc(r.table.name)}">Review in bulk</button>` : ""}<span class="muted small">Mapping sheet:</span><a class="btn sm" href="${P(`/map-table.xlsx?table=${encodeURIComponent(r.table.id)}`)}">Excel</a><a class="btn sm" href="${P(`/map-table.csv?table=${encodeURIComponent(r.table.id)}`)}">CSV</a><button class="sm ghost" data-close-progress>Close</button></div>
     ${rules ? `<div id="rulesBox">${rulesHtml(rules)}</div>` : ""}${signed ? `<div id="signoffBox">${signoffHtml(signed)}</div>` : ""}
     <div class="scroll"><table class="grid"><thead><tr><th>Target column</th><th>Status</th><th>Source</th><th>How</th><th>Load rule</th><th>By</th><th></th></tr></thead><tbody>${r.columns.map(c => `<tr>
-      <td class="mono"><b>${esc(c.column)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div><div class="plain">${profileLine(c.profile)}</div></td>
+      <td class="mono"><b>${esc(c.column)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div><div class="plain">${profileLine(c.profile)}</div>${c.quality ? `<div class="small plain">Rules: ${esc(c.quality)}</div>` : ""}</td>
       <td>${statusPill(c.status)}${problemList(c.problems)}${c.assignee ? `<div class="small muted">Assigned to ${esc(c.assignee)}</div>` : ""}${c.comments ? `<div class="small muted">${plural(c.comments, "comment")}</div>` : ""}</td><td class="mono">${esc(c.source || "—")}${c.extra_sources.length ? `<div class="muted small">+ ${esc(c.extra_sources.join(", "))}</div>` : ""}</td>
       <td class="small">${esc((c.mapping_type || "").replace("_", " "))}${c.value_map ? `<div class="muted">Values: ${esc(c.value_map)}</div>` : ""}</td><td class="small" style="max-width:280px"><code>${esc(c.transformation)}</code>${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}</td>
       <td class="small muted">${esc(c.reviewer)}${c.decided_at ? `<br>${esc(c.decided_at.slice(0, 10))}` : ""}</td>
-      <td style="white-space:nowrap"><button class="sm" data-open-t="${esc(r.table.name)}" data-open-c="${esc(c.column)}">Open</button>${c.status === "mapped" && (c.value_map || reviewer) ? ` <button class="sm" data-values-t="${esc(r.table.id)}" data-values-c="${esc(c.column)}">Values</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
+      <td style="white-space:nowrap"><button class="sm" data-open-t="${esc(r.table.name)}" data-open-c="${esc(c.column)}">Open</button>${c.status === "mapped" && (c.value_map || reviewer) ? ` <button class="sm" data-values-t="${esc(r.table.id)}" data-values-c="${esc(c.column)}">Values</button>` : ""}${c.quality || reviewer ? ` <button class="sm" data-quality-t="${esc(r.table.id)}" data-quality-c="${esc(c.column)}">Rules</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 $("#progressOut").addEventListener("click", e => { const b = e.target.closest("[data-progress]"); if (b) { showTableProgress(b.dataset.progress).then(() => $("#tableProgress").scrollIntoView({ behavior: "smooth" })); } });
 $("#tableProgress").addEventListener("submit", async e => {
@@ -474,6 +476,7 @@ $("#tableProgress").addEventListener("click", e => {
   if (e.target.closest("[data-queue-table]")) { const r = S.progressDetail; startQueue(r.table.name, queueFields(r.columns, r.table.name)); return; }
   if (e.target.closest("[data-edit-rules]")) { openRules(); return; }
   const vb = e.target.closest("[data-values-t]"); if (vb) { openValues(vb.dataset.valuesT, vb.dataset.valuesC); return; }
+  const qb = e.target.closest("[data-quality-t]"); if (qb) { openQuality(qb.dataset.qualityT, qb.dataset.qualityC); return; }
   if (e.target.closest("[data-queue-changed]")) { const s = S.signoff; startQueue(`${tableName(s.table.id)}: changed since version ${s.state.version}`, s.state.changed_fields.map(column => ({ table: s.table.name, column }))); return; }
   const cmp = e.target.closest("[data-compare]"); if (cmp) { showComparison(+cmp.dataset.compare); return; }
   if (e.target.closest("[data-load-sql]")) { showLoadSql(); return; }
@@ -559,6 +562,75 @@ $("#valuesFile").addEventListener("change", async () => {
   try { const v = await api(P("/value-map/import"), { method: "POST", body }); valuesSaved(v, `Imported ${plural(v.value_map?.entries.length || 0, "value")}.`); }
   catch (err) { $("#valuesMsg").textContent = err.message; }
 });
+
+/* ---------------- data quality rules ---------------- */
+const QUALITY_HINTS = { INTEGER: "e.g. 0", DECIMAL: "e.g. 0.00", DATE: "YYYY-MM-DD", TIMESTAMP: "YYYY-MM-DD HH:MM:SS", TEXT: "compared as text" };
+function typeFamily(t) {  // mirrors text.type_family on the server
+  const base = (t || "").toUpperCase().split("(")[0].trim();
+  if (!base) return "";
+  if (/^(STRING|TEXT|N?VARCHAR|N?CHAR|CHARACTER)$/.test(base)) return "TEXT";
+  if (/^((BIG|SMALL|TINY)?INT(EGER)?|LONG|SHORT|BYTE)$/.test(base)) return "INTEGER";
+  if (/^(NUMBER|DECIMAL|NUMERIC)$/.test(base)) { const m = t.match(/,\s*(\d+)\s*\)/); return t.includes("(") && (!m || m[1] === "0") ? "INTEGER" : "DECIMAL"; }
+  if (/^(FLOAT|DOUBLE|REAL|FLOAT64)$/.test(base)) return "DECIMAL";
+  if (base.startsWith("TIMESTAMP") || base === "DATETIME") return "TIMESTAMP";
+  if (base === "DATE") return "DATE";
+  if (base === "BOOLEAN" || base === "BOOL") return "BOOLEAN";
+  return "OTHER";
+}
+function renderQuality(v) {
+  S.quality = v;
+  const r = v.rules || {}, f = v.field, reviewer = can("reviewer"), family = typeFamily(f.data_type);
+  $("#qualityFor").textContent = `${tableName(f.table_id)}.${f.column}`;
+  $("#qualityAbout").textContent = `${f.column}${f.data_type ? ` (${f.data_type})` : ""}. Draft SQL counts the rows in its load output that break each rule, so every count should be 0.${v.rules ? ` Saved by ${v.rules.author}, ${v.rules.created_at.slice(0, 10)}${v.rules.versions > 1 ? `, version ${v.rules.versions}` : ""}.` : ""}`;
+  $("#qualityWarn").innerHTML = v.warnings.length ? `<div class="warnbox small">${v.warnings.map(esc).join("<br>")}</div>` : "";
+  const label = s => s.rule === "allowed" ? `Allowed values: ${s.value.join(", ")}` : s.rule === "min" ? `Minimum ${s.value}` : s.rule === "max" ? `Maximum ${s.value}` : s.rule[0].toUpperCase() + s.rule.slice(1);
+  S.qualityFresh = v.suggested.filter(s => s.rule === "allowed" ? !(r.allowed || []).length : !r[s.rule]);
+  $("#qualitySuggest").innerHTML = reviewer && S.qualityFresh.length ? `<div class="infobox small"><b>Suggested</b><ul class="qsuggest">${S.qualityFresh.map((s, i) => `<li>${esc(label(s))} <span class="muted">(${esc(s.reason)})</span> <button type="button" class="linkish" data-q-use="${i}">Use</button></li>`).join("")}</ul></div>` : "";
+  $("#qRequired").checked = !!r.required; $("#qUnique").checked = !!r.unique;
+  $("#qAllowed").value = (r.allowed || []).join("\n"); $("#qPattern").value = r.pattern || "";
+  $("#qMin").value = r.min || ""; $("#qMax").value = r.max || ""; $("#qLength").value = r.max_length || ""; $("#qNote").value = r.note || "";
+  $("#qMin").placeholder = $("#qMax").placeholder = QUALITY_HINTS[family] || "";
+  $("#qRangeRow").classList.toggle("hide", family === "BOOLEAN" || family === "OTHER");
+  $("#qLengthWrap").classList.toggle("hide", family !== "TEXT" && family !== "");
+  for (const el of $("#qualityForm").querySelectorAll("input:not(#qualityWho), textarea")) el.disabled = !reviewer;
+  $("#qualitySave").classList.toggle("hide", !reviewer); $("#qualityClear").classList.toggle("hide", !reviewer || !v.rules);
+  $("#qualityWhoWrap").classList.toggle("hide", !reviewer || !!S.config.user); $("#qualityWho").value = me();
+  $("#qualityMsg").textContent = "";
+}
+async function openQuality(table, column) {
+  try {
+    renderQuality(await api(P(`/quality-rules?table=${encodeURIComponent(table)}&column=${encodeURIComponent(column)}`)));
+    $("#qualityDlg").showModal();
+  } catch (err) { toast(err.message); }
+}
+async function saveQuality(clear) {
+  const author = S.config.user || $("#qualityWho").value.trim();
+  if (!S.config.user && author) store.set("reviewer", author);
+  const f = S.quality.field, length = $("#qLength").value.trim();
+  const body = clear ? {} : { required: $("#qRequired").checked, unique: $("#qUnique").checked,
+    allowed: $("#qAllowed").value.split("\n").map(x => x.trim()).filter(Boolean), pattern: $("#qPattern").value.trim(),
+    min: $("#qMin").value.trim(), max: $("#qMax").value.trim(), max_length: length ? Number(length) : null, note: $("#qNote").value.trim() };
+  try {
+    const v = await api(P("/quality-rules"), { method: "PUT", body: JSON.stringify({ target_table: f.table_id, target_column: f.column, author, ...body }) });
+    renderQuality(v); toast(v.rules ? `Saved: ${v.summary}.` : "Rules removed.");
+    const summary = document.querySelector("#findOut [data-quality-summary]");
+    if (summary && S.result?.target?.column?.name === f.column) summary.textContent = v.summary || "none";
+    if (S.progressTable) showTableProgress(S.progressTable);
+    if (v.rules && !v.warnings.length) $("#qualityDlg").close();
+  } catch (err) { $("#qualityMsg").textContent = err.message; }
+}
+$("#qualitySuggest").addEventListener("click", e => {
+  const b = e.target.closest("[data-q-use]"); if (!b) return;
+  const s = S.qualityFresh[Number(b.dataset.qUse)];
+  if (s.rule === "required") $("#qRequired").checked = true;
+  else if (s.rule === "unique") $("#qUnique").checked = true;
+  else if (s.rule === "allowed") $("#qAllowed").value = s.value.join("\n");
+  else $(s.rule === "min" ? "#qMin" : "#qMax").value = s.value;
+  b.closest("li").remove();
+  if (!document.querySelector("#qualitySuggest li")) $("#qualitySuggest").innerHTML = "";
+});
+$("#qualityForm").addEventListener("submit", e => { if (e.submitter?.value === "cancel") return; e.preventDefault(); saveQuality(false); });
+$("#qualityClear").addEventListener("click", () => saveQuality(true));
 
 /* ---------------- sign-off ---------------- */
 function signoffPill(s) {
