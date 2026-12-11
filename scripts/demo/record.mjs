@@ -3,6 +3,9 @@
 //
 //   node scripts/demo/record.mjs [--out demo-out] [--frames-only] [--voice Samantha] [--rate 178]
 //
+// The notifications scene saves a placeholder Slack webhook but never sends to it: nothing that would
+// post a message (assigning, commenting, signing off, the test button) happens after it is saved.
+//
 // Needs macOS (for `say`), Google Chrome, ffmpeg and the project's Python environment. Node 22 or newer
 // (built-in WebSocket and fetch). Nothing is downloaded. The app runs on a temporary, empty project folder.
 import { spawn, execFileSync } from "node:child_process";
@@ -22,7 +25,7 @@ const RATE = arg("rate", "178");
 const APP_PORT = Number(arg("port", "8765"));
 const CDP_PORT = APP_PORT + 1;
 const CHROME = arg("chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
-const PYTHON = existsSync(join(ROOT, ".venv/bin/python")) ? join(ROOT, ".venv/bin/python") : "python3";
+const PYTHON = arg("python", existsSync(join(ROOT, ".venv/bin/python")) ? join(ROOT, ".venv/bin/python") : "python3");
 const BASE = `http://127.0.0.1:${APP_PORT}`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -85,6 +88,11 @@ class Stage {
   api(path, body, method = body ? "POST" : "GET") {
     return fetch(BASE + path, { method, headers: { "X-Schema-Compass": "1", "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })
       .then(async r => { if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`); return r.headers.get("content-type")?.includes("json") ? r.json() : r.text(); });
+  }
+  /** A file the app serves, such as a zip download, as a Buffer. */
+  bytes(path) {
+    return fetch(BASE + path, { headers: { "X-Schema-Compass": "1" } })
+      .then(async r => { if (!r.ok) throw new Error(`GET ${path}: ${r.status} ${await r.text()}`); return Buffer.from(await r.arrayBuffer()); });
   }
   upload(path, fields, file) {
     const form = new FormData();
@@ -215,7 +223,7 @@ async function main() {
   const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, "--hide-scrollbars",
                                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "about:blank"], { stdio: "ignore" });
   try {
-    await waitFor(`${BASE}/healthz`);
+    await waitFor(`${BASE}/healthz`, 480);  // up to 2 minutes: a cold start can be slow
     const cdp = await Cdp.open(CDP_PORT);
     await cdp.send("Page.enable");
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: VIEW.width, height: VIEW.height, deviceScaleFactor: VIEW.scale, mobile: false });

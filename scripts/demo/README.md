@@ -1,6 +1,6 @@
 # Walkthrough video
 
-`record.mjs` records the Schema Compass walkthrough: a narrated, captioned tour of the app for data and business analysts, about four minutes long. It covers:
+`record.mjs` records the Schema Compass walkthrough: a narrated, captioned tour of the app for data and business analysts, about five minutes long. It covers:
 - creating a project from a sample
 - finding a source, and the evidence behind it
 - recording decisions and bulk mapping
@@ -8,6 +8,8 @@
 - value mappings, data quality rules and table rules
 - draft load SQL
 - sign-off and the S2T export
+- the dbt project for engineers
+- notifications to a Slack or Teams channel
 - adapting the app to your own migration
 
 It runs the app on a temporary, empty project folder, drives it in headless Chrome, and draws the captions and highlights on the page. It narrates each scene with the macOS `say` voice and joins everything with ffmpeg. Nothing is downloaded, and your own projects are never touched.
@@ -40,6 +42,7 @@ Options:
 - `--frames-only` captures the screens without narrating or encoding, for a quick look.
 - `--voice Daniel --rate 170` changes the narration voice and speed (`say -v '?'` lists the voices).
 - `--out <folder>` writes somewhere else.
+- `--python <path>` runs the app with another Python, for example a virtualenv outside an iCloud-synced folder, where offloaded files make startup slow.
 - `--port 8765` sets the app's port; Chrome uses the next one.
 
 ## Change it

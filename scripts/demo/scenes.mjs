@@ -1,5 +1,10 @@
 // The walkthrough: one entry per scene, with its narration and the steps that set up and capture it.
 // Scenes marked `card` are title or summary slides and aren't counted as steps.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 export const TITLE = "Schema Compass walkthrough";
 export const VIEW = { width: 1280, height: 720, scale: 1.5 };  // 1920 x 1080 video
 
@@ -19,7 +24,23 @@ const CARD_CSS = `
   .term{background:#0d1713;border:1px solid #2c4a3c;border-radius:12px;padding:16px 20px;font-size:18px;line-height:1.6;margin-top:18px;color:#cfe9dc}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:22px} .tile{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:16px 18px}
   .tile b{display:block;font-size:20px;margin-bottom:6px} .tile span{font-size:17px;opacity:.85;line-height:1.45} .muted{opacity:.7}`;
-const card = body => `<!doctype html><html><head><meta charset="utf-8"><style>${CARD_CSS}</style></head><body><div class="wrap">
+const escHtml = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** The real dbt export of one table: its file list and the start of the model and schema.yml. */
+async function dbtFiles(s, table) {
+  const dir = mkdtempSync(join(tmpdir(), "sc-demo-dbt-")), zip = join(dir, "dbt.zip");
+  try {
+    writeFileSync(zip, await s.bytes(P(`/dbt.zip?table=${encodeURIComponent(table)}`)));
+    const names = execFileSync("unzip", ["-Z1", zip]).toString().trim().split("\n").filter(n => !n.endsWith("/"));
+    const read = name => execFileSync("unzip", ["-p", zip, name]).toString();
+    const model = names.find(n => /models\/schema_compass\/(?!sources|schema).*\.sql$/.test(n));
+    const schema = names.find(n => n.endsWith("models/schema_compass/schema.yml"));
+    return { names, model: read(model), schema: read(schema) };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const excerpt = (text, start, lines) => { const all = text.split("\n"); const i = Math.max(0, all.findIndex(l => l.includes(start))); return all.slice(i, i + lines).join("\n"); };
+
+const card = body =>`<!doctype html><html><head><meta charset="utf-8"><style>${CARD_CSS}</style></head><body><div class="wrap">
   <div class="brand"><span class="dot"></span>Schema Compass</div>${body}</div></body></html>`;
 
 async function seed(s) {
@@ -55,7 +76,7 @@ export const SCENES = [
     narration: "Schema Compass helps data and business analysts find the source for every field in a new target system, and turn those decisions into a signed-off source to target specification. This walkthrough uses the built-in retail sample, then shows how to adapt it to your own migration.",
     async run(s) {
       await s.html(card(`<h1>Find the source for every target field.</h1><p>Match fields with evidence, record decisions as a team, and hand over a signed-off source-to-target spec with draft load SQL.</p>
-        <p class="muted" style="margin-top:28px">A walkthrough for data and business analysts · about 4 minutes</p>`));
+        <p class="muted" style="margin-top:28px">A walkthrough for data and business analysts · about 5 minutes</p>`));
       await s.shot("");
     },
   },
@@ -211,6 +232,37 @@ export const SCENES = [
       await s.eval(`scrollTo(0, 0); await __demo.sleep(300);`);
       await s.scroll("#approvedXlsx", "center");
       await s.shot("The S2T workbook: mappings, table rules, value mappings, quality rules", { highlight: ["#approvedXlsx", "#approvedCsv"] });
+    },
+  },
+  {
+    id: "dbt", title: "Hand over to dbt",
+    narration: "If your engineers use dbt, download the work as a dbt project instead: every approved table at once, or one table from its table rules. Each table becomes a model, built like the draft SQL but reading through dbt sources, and the data quality rules become tests in the schema file.",
+    async run(s) {
+      await s.shot("dbt project: every approved table, ready for engineers", { highlight: ["#dbtZip"] });
+      const { names, model, schema } = await dbtFiles(s, RETURNS);
+      const tree = names.map(n => n.replace(/^schema_compass_dbt\//, "")).filter(n => /^(models|macros)\//.test(n) || n === "dbt_project.yml");
+      await s.html(card(`<h1 style="font-size:40px;margin-bottom:10px">The returns table as a dbt model</h1>
+        <p class="muted" style="font-size:18px;margin:0">${tree.map(n => `<code>${escHtml(n)}</code>`).join(" · ")}</p>
+        <div class="grid" style="grid-template-columns:1.15fr 1fr;gap:16px">
+          <pre class="term" style="font-size:13px;line-height:1.5;margin:0;overflow:hidden;white-space:pre">${escHtml(excerpt(model, "SELECT", 7) + "\n    …\n" + excerpt(model, "source(", 10))}</pre>
+          <pre class="term" style="font-size:13px;line-height:1.5;margin:0;overflow:hidden;white-space:pre">${escHtml(excerpt(schema, "version:", 18))}</pre>
+        </div>`).replace('max-width:980px', 'max-width:1180px'));
+      await s.shot("The load query reads through source(); quality rules become tests", { weight: 1.6 });
+    },
+  },
+  {
+    id: "notify", title: "Notifications",
+    narration: "So nobody has to keep checking the app, a project owner can connect a Slack or Microsoft Teams channel. The channel hears when fields are assigned, discussed or signed off, and each message links straight to the field and its discussion. With a mail server set up, people also get an email when a field is assigned to them.",
+    async run(s) {
+      // A placeholder webhook. Nothing after this scene assigns, comments or signs off, so nothing is posted to it.
+      await s.api(P("/notifications"), { webhook: "https://hooks.slack.com/services/T0DEMO/B0DEMO/demo0000000000000000c0de", events: ["assigned", "comment", "signoff", "recheck"], email: false }, "PUT");
+      await s.go("/");
+      await nav(s, "setup");
+      await s.scroll("#notifyCard", "start");
+      await s.shot("Post assignments, comments and sign-offs to a team channel", { highlight: ["#notifyCard"], weight: 1.2 });
+      await s.eval(`location.hash = "#find?project=${state.pid}&table=lumen.sales.orders&column=order_status"; await __demo.sleep(2200);`);
+      await s.scroll("#discussion", "center");
+      await s.shot("Each message's link opens the field and its discussion", { highlight: ["#discussion"] });
     },
   },
   {
