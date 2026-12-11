@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.0 (2026-12-11)
 
 ### dbt export
 - **dbt project** (next to the S2T sheet downloads) and **dbt model** (in a table's **Table rules** box) download a dbt project built from the approved mappings: one model per target table, a `sources.yml` for the source tables it reads, and a `schema.yml` with descriptions from the target metadata and tests from the data quality rules.
