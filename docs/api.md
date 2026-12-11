@@ -45,6 +45,7 @@ The web app's API is scoped to projects. Interactive docs are at **http://127.0.
 | `GET` | `/api/projects/{id}/table-rules?table=` | A target table's driving table, joins, filters, key columns and duplicate rule, with a suggested start when none are saved and warnings about what the draft SQL can't do yet |
 | `PUT` | `/api/projects/{id}/table-rules` | Save a target table's rules (reviewer). Earlier versions are kept |
 | `GET` | `/api/projects/{id}/load-sql?table=&download=false` | A draft load query for a target table, with row-count and duplicate-key checks, as text (or a `.sql` download) |
+| `GET` | `/api/projects/{id}/dbt.zip?table=` | A dbt project (zip) with a model, sources and tests for one target table, or for every table with something to draft when `table` is left out. `X-Models` and `X-Left-Out` headers give the counts; 409 when nothing is approved yet |
 | `GET` | `/api/projects/{id}/value-map?table=&column=` | A field's value mapping (source values and the target value each becomes, and what happens to other values), the source column it reads, and example values from the source profile not yet listed |
 | `PUT` | `/api/projects/{id}/value-map` | Save a field's value mapping (reviewer). An empty list removes it; earlier versions are kept |
 | `POST` | `/api/projects/{id}/value-map/import` | Replace a field's value mapping from a CSV or Excel file with `source_value` and `target_value` columns (multipart: `table`, `column`, `file`) |

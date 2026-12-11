@@ -393,6 +393,7 @@ async function loadReviews() {
   if (!S.project?.ready) { $("#progressOut").innerHTML = `<div class="empty">Finish project setup first.</div>`; $("#reviewOut").innerHTML = ""; $("#tableProgress").innerHTML = ""; return; }
   $("#importCard").classList.toggle("hide", !can("reviewer"));
   $("#approvedCsv").href = P("/approved.csv"); $("#approvedXlsx").href = P("/approved.xlsx");
+  $("#dbtZip").onclick = ev => { ev.preventDefault(); downloadDbt(P("/dbt.zip")); };
   const [tables, rows, stale, assigned] = await Promise.all([api(P("/progress")), api(P("/feedback")), api(P("/stale")).catch(() => []), api(P("/assigned")).catch(() => [])]);
   S.stale = stale; renderStale();
   S.assigned = assigned; if (S.assignedMine === undefined) S.assignedMine = !!me(); renderAssigned();
@@ -480,6 +481,7 @@ $("#tableProgress").addEventListener("click", e => {
   if (e.target.closest("[data-queue-changed]")) { const s = S.signoff; startQueue(`${tableName(s.table.id)}: changed since version ${s.state.version}`, s.state.changed_fields.map(column => ({ table: s.table.name, column }))); return; }
   const cmp = e.target.closest("[data-compare]"); if (cmp) { showComparison(+cmp.dataset.compare); return; }
   if (e.target.closest("[data-load-sql]")) { showLoadSql(); return; }
+  if (e.target.closest("[data-dbt]")) { downloadDbt(P(`/dbt.zip?table=${encodeURIComponent(S.rulesInfo.table.id)}`)); return; }
   const m = e.target.closest("[data-map-table]"); if (m) { $("#mapTable").value = m.dataset.mapTable; location.hash = "#bulk"; $("#mapBtn").click(); return; }
   openField(e);
 });
@@ -673,7 +675,7 @@ function rulesHtml(t) {
       <div class="muted small" style="margin-top:6px">Saved by ${esc(t.saved_by)}, ${esc(t.saved_at.slice(0, 10))}${t.versions > 1 ? ` · version ${t.versions}` : ""}</div>
       ${t.warnings.length ? `<ul class="problems small">${t.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`
     : `<p class="muted small" style="margin:4px 0 0">Not set yet. Say which source table drives this table, how the others join, and which columns identify one row, so the S2T sheet is complete and the draft SQL runs.${t.suggested ? ` From the approved mappings, a likely start is <span class="mono">${esc(t.suggested.driving_table)}</span>${t.suggested.joins.length ? `, joined to <span class="mono">${esc(t.suggested.joins.map(j => j.table).join(", "))}</span>` : ""}.` : ""}</p>`;
-  return `<div class="rules"><div class="row"><h3 style="margin:0">Table rules</h3><span class="spacer"></span>${reviewer ? `<button class="sm" data-edit-rules>${r ? "Edit rules" : "Set rules"}</button>` : ""}<button class="sm" data-load-sql>Draft SQL</button></div>${body}</div>`;
+  return `<div class="rules"><div class="row"><h3 style="margin:0">Table rules</h3><span class="spacer"></span>${reviewer ? `<button class="sm" data-edit-rules>${r ? "Edit rules" : "Set rules"}</button>` : ""}<button class="sm" data-load-sql>Draft SQL</button><button class="sm" data-dbt title="This table as a dbt model with its sources and tests">dbt model</button></div>${body}</div>`;
 }
 const suggestSources = q => api(P(`/suggest?side=source&q=${encodeURIComponent(q)}`));
 function addJoin(j = {}) {
@@ -722,6 +724,16 @@ async function showSql(url, title, about, download) {
   $("#sqlTitle").textContent = title; $("#sqlFor").textContent = about; $("#sqlText").value = await res.text();
   $("#sqlDownload").classList.toggle("hide", !download); if (download) $("#sqlDownload").href = download;
   $("#sqlDlg").showModal(); $("#sqlText").scrollTop = 0;
+}
+async function downloadDbt(url) {
+  try {
+    const res = await fetch(url, { headers: { "X-Schema-Compass": "1" } });
+    if (!res.ok) { let m = res.statusText; try { m = (await res.json()).detail || m; } catch {} throw new Error(m); }
+    const name = (res.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "dbt.zip";
+    const a = document.createElement("a"); a.href = URL.createObjectURL(await res.blob()); a.download = name; a.click();
+    const left = +res.headers.get("X-Left-Out") || 0;
+    toast(`Downloaded a dbt project with ${plural(+res.headers.get("X-Models") || 0, "model")}.${left ? ` ${plural(left, "table")} with nothing approved yet ${left === 1 ? "is" : "are"} listed in its README.` : ""} Search it for TODO before running.`);
+  } catch (err) { toast(err.message); }
 }
 async function showLoadSql() {
   const t = S.rulesInfo.table, q = `?table=${encodeURIComponent(t.id)}`;

@@ -10,7 +10,7 @@ import re
 from datetime import date, datetime
 
 from .text import type_family
-from .value_maps import literal
+from .value_maps import literal, quote_text
 
 MAX_ALLOWED = 500
 MAX_VALUE = 200
@@ -130,17 +130,17 @@ def describe(rules: dict | None) -> str:
     return "; ".join(parts)
 
 
-def _bound_literal(value: str, data_type: str | None) -> str:
+def _bound_literal(value: str, data_type: str | None, platform: str = "SNOWFLAKE") -> str:
     family = type_family(data_type)
     if family == "DATE":
         return f"DATE '{value}'"
     if family == "TIMESTAMP":
         return f"TIMESTAMP '{value}'"
-    return literal(value, data_type)
+    return literal(value, data_type, platform)
 
 
-def _quote(text: str) -> str:
-    return "'" + text.replace("'", "''") + "'"
+def _quote(text: str, platform: str) -> str:
+    return quote_text(text, platform)
 
 
 def check_columns(name: str, ref: str, rules: dict, data_type: str | None, platform: str) -> list[str]:
@@ -159,18 +159,18 @@ def check_columns(name: str, ref: str, rules: dict, data_type: str | None, platf
     if rules.get("unique"):
         out.append(f"COUNT({ref}) - COUNT(DISTINCT {ref}) AS {label}_duplicates")
     if rules.get("allowed"):
-        values = ", ".join(literal(v, data_type) for v in rules["allowed"])
+        values = ", ".join(literal(v, data_type, platform) for v in rules["allowed"])
         count(f"{ref} IS NOT NULL AND {ref} NOT IN ({values})", "not_allowed")
     if rules.get("pattern"):
         if platform == "DATABRICKS":
-            matches = f"{as_text} RLIKE {_quote('^(' + rules['pattern'] + ')$')}"
+            matches = f"{as_text} RLIKE {_quote('^(' + rules['pattern'] + ')$', platform)}"
         else:  # Snowflake's REGEXP_LIKE matches the whole value
-            matches = f"REGEXP_LIKE({as_text}, {_quote(rules['pattern'])})"
+            matches = f"REGEXP_LIKE({as_text}, {_quote(rules['pattern'], platform)})"
         count(f"{ref} IS NOT NULL AND NOT {matches}", "bad_pattern")
     if rules.get("min"):
-        count(f"{ref} < {_bound_literal(rules['min'], data_type)}", "below_min")
+        count(f"{ref} < {_bound_literal(rules['min'], data_type, platform)}", "below_min")
     if rules.get("max"):
-        count(f"{ref} > {_bound_literal(rules['max'], data_type)}", "above_max")
+        count(f"{ref} > {_bound_literal(rules['max'], data_type, platform)}", "above_max")
     if rules.get("max_length"):
         count(f"LENGTH({as_text}) > {rules['max_length']}", "too_long")
     return out

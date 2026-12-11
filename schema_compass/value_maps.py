@@ -74,23 +74,33 @@ def summary(value_map: dict | None) -> str:
     return f"{n} value{'s' if n != 1 else ''}, {other}"
 
 
-def literal(value: str, data_type: str | None) -> str:
+def quote_text(text: str, platform: str = "SNOWFLAKE") -> str:
+    """A SQL string literal. Snowflake doubles a quote ('O''K'). Databricks reads '' as two adjacent literals
+    joined together ('O''K' is OK), so there a quote is \\' and a backslash is \\\\."""
+    if platform == "DATABRICKS":
+        return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    return "'" + text.replace("'", "''") + "'"
+
+
+def literal(value: str, data_type: str | None, platform: str = "SNOWFLAKE") -> str:
     """A SQL literal for a value of a column's type: numbers and booleans bare when they read as such."""
     family = type_family(data_type)
     if family in ("INTEGER", "DECIMAL") and NUMBER.fullmatch(value):
         return value
     if family == "BOOLEAN" and value.lower() in ("true", "false"):
         return value.upper()
-    return "'" + value.replace("'", "''") + "'"
+    return quote_text(value, platform)
 
 
-def case_expression(ref: str, value_map: dict, source_type: str | None, target_type: str | None) -> str:
+def case_expression(ref: str, value_map: dict, source_type: str | None, target_type: str | None,
+                    platform: str = "SNOWFLAKE") -> str:
     """CASE ref WHEN 'A' THEN 'ACTIVE' ... ELSE <default> END, cast to the target type when its values
     had to be written as text."""
-    whens = [f"WHEN {literal(e['source'], source_type)} THEN {literal(e['target'], target_type)}"
+    whens = [f"WHEN {literal(e['source'], source_type, platform)} THEN {literal(e['target'], target_type, platform)}"
              for e in value_map["entries"]]
     kind = value_map.get("default_kind", "null")
-    other = ref if kind == "keep" else literal(value_map["default_value"], target_type) if kind == "value" else "NULL"
+    other = ref if kind == "keep" else \
+        literal(value_map["default_value"], target_type, platform) if kind == "value" else "NULL"
     lines = "".join(f"\n        {w}" for w in whens)
     expr = f"CASE {ref}{lines}\n        ELSE {other}\n    END"
     quoted = any(literal(e["target"], target_type).startswith("'") for e in value_map["entries"])
@@ -100,5 +110,5 @@ def case_expression(ref: str, value_map: dict, source_type: str | None, target_t
     return expr
 
 
-def source_list(value_map: dict, source_type: str | None) -> str:
-    return ", ".join(literal(e["source"], source_type) for e in value_map["entries"])
+def source_list(value_map: dict, source_type: str | None, platform: str = "SNOWFLAKE") -> str:
+    return ", ".join(literal(e["source"], source_type, platform) for e in value_map["entries"])
