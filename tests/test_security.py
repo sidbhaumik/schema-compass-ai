@@ -1,4 +1,5 @@
 import io
+import re
 import tempfile
 import unittest
 import zipfile
@@ -106,6 +107,14 @@ class RequestProtectionTests(unittest.TestCase):
         self.assertEqual(response.headers["x-content-type-options"], "nosniff")
         self.assertNotIn("<script>", response.text)  # all scripts are external, so CSP can forbid inline ones
         self.assertEqual(TestClient(self.app).get("/static/app.js").status_code, 200)
+
+    def test_page_links_versioned_files(self):
+        """After an upgrade, browsers fetch the new script and stylesheet instead of cached old ones."""
+        response = TestClient(self.app).get("/")
+        self.assertEqual(response.headers["cache-control"], "no-cache")
+        found = re.findall(r'"/static/(app\.(?:js|css))\?v=([0-9a-f]{12})"', response.text)
+        self.assertEqual(sorted(name for name, _ in found), ["app.css", "app.js"])
+        self.assertEqual(TestClient(self.app).get(f"/static/app.js?v={found[0][1]}").status_code, 200)
 
     def test_rate_limits(self):
         app = create_app(Workspace(self.tmp.name + "/r"), limiter=RateLimiter({"write": (2, 3600)}))

@@ -397,10 +397,11 @@ async function loadReviews() {
   $("#decisionKpis").innerHTML = [["Target fields", total], ["Mapped", sum("mapped")], ["No source", sum("no_source")], ["Needs research", sum("needs_research")], ["To do", sum("todo")]].map(([k, v]) => `<div class="kpi"><b>${v}</b>${k}</div>`).join("")
     + `<div class="kpi"><b>${total ? Math.round(100 * sum("done") / total) : 0}%</b>Done</div>`
     + (stale.length ? `<div class="kpi warnkpi"><b>${stale.length}</b>To recheck</div>` : "");
-  $("#progressOut").innerHTML = `<table class="grid"><thead><tr><th>Target table</th><th class="num">Fields</th><th style="min-width:160px">Done</th><th class="num">Mapped</th><th class="num">No source</th><th class="num">Research</th><th class="num">To do</th><th></th></tr></thead><tbody>${tables.map(t => `<tr>
+  $("#progressOut").innerHTML = `<table class="grid"><thead><tr><th>Target table</th><th class="num">Fields</th><th style="min-width:160px">Done</th><th class="num">Mapped</th><th class="num">No source</th><th class="num">Research</th><th class="num">To do</th><th>Sign-off</th><th></th></tr></thead><tbody>${tables.map(t => `<tr>
     <td class="mono">${esc(t.table)}${t.logical_name ? `<div class="muted small plain">${esc(t.logical_name)}</div>` : ""}</td><td class="num">${t.columns}</td>
     <td><div class="bar" style="margin:4px 0"><span style="width:${t.columns ? 100 * t.done / t.columns : 0}%"></span></div><span class="small muted">${t.done} of ${t.columns}</span></td>
     <td class="num">${t.mapped}</td><td class="num">${t.no_source}</td><td class="num">${t.needs_research}</td><td class="num">${t.todo}</td>
+    <td>${signoffPill(t.signoff)}</td>
     <td><button class="sm" data-progress="${esc(t.table)}">Review</button></td></tr>`).join("")}</tbody></table>`;
   $("#reviewOut").innerHTML = rows.length ? `<table class="grid"><thead><tr><th>When</th><th>Target</th><th>Source</th><th>Decision</th><th>Load rule</th><th>By</th><th>Note</th></tr></thead><tbody>${rows.map(r => `<tr><td class="muted">${esc(r.created_at.slice(0, 16).replace("T", " "))}</td><td class="mono">${esc(tableName(r.target_table))}${r.target_column ? "." + esc(r.target_column) : ""}</td><td class="mono">${r.source_table ? esc(tableName(r.source_table)) + (r.source_column ? "." + esc(r.source_column) : "") : "—"}${r.extra_sources ? `<div class="muted small">+ ${esc(r.extra_sources.split("|").join(", "))}</div>` : ""}</td><td>${r.decision === "rejected" ? `<span class="pill" style="color:var(--research);background:var(--research-bg)">Rejected</span>` : statusPill({ approved: "mapped" }[r.decision] || r.decision)}</td><td class="small"><code>${esc(r.transformation || "")}</code></td><td>${esc(r.reviewer)}</td><td class="muted">${esc(r.note)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No decisions yet.</div>`;
   if (S.progressTable) showTableProgress(S.progressTable);
@@ -441,12 +442,13 @@ $("#staleCard").addEventListener("click", e => {
 });
 async function showTableProgress(name) {
   S.progressTable = name;
-  let r, rules; try { [r, rules] = await Promise.all([api(P(`/progress?table=${encodeURIComponent(name)}`)), api(P(`/table-rules?table=${encodeURIComponent(name)}`)).catch(() => null)]); } catch (err) { $("#tableProgress").innerHTML = ""; S.progressTable = null; return; }
+  const q = `?table=${encodeURIComponent(name)}`;
+  let r, rules, signed; try { [r, rules, signed] = await Promise.all([api(P(`/progress${q}`)), api(P(`/table-rules${q}`)).catch(() => null), api(P(`/signoffs${q}`)).catch(() => null)]); } catch (err) { $("#tableProgress").innerHTML = ""; S.progressTable = null; return; }
   const reviewer = can("reviewer"), open = queueFields(r.columns, r.table.name).length;
-  S.progressDetail = r; S.rulesInfo = rules;
+  S.progressDetail = r; S.rulesInfo = rules; S.signoff = signed;
   $("#tableProgress").innerHTML = `<div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0" class="mono">${esc(r.table.name)}</h2><span class="spacer"></span>
     ${reviewer && open ? `<button class="sm primary" data-queue-table>Review ${plural(open, "open field")} one by one</button><button class="sm" data-map-table="${esc(r.table.name)}">Review in bulk</button>` : ""}<span class="muted small">Mapping sheet:</span><a class="btn sm" href="${P(`/map-table.xlsx?table=${encodeURIComponent(r.table.id)}`)}">Excel</a><a class="btn sm" href="${P(`/map-table.csv?table=${encodeURIComponent(r.table.id)}`)}">CSV</a><button class="sm ghost" data-close-progress>Close</button></div>
-    ${rules ? `<div id="rulesBox">${rulesHtml(rules)}</div>` : ""}
+    ${rules ? `<div id="rulesBox">${rulesHtml(rules)}</div>` : ""}${signed ? `<div id="signoffBox">${signoffHtml(signed)}</div>` : ""}
     <div class="scroll"><table class="grid"><thead><tr><th>Target column</th><th>Status</th><th>Source</th><th>How</th><th>Load rule</th><th>By</th><th></th></tr></thead><tbody>${r.columns.map(c => `<tr>
       <td class="mono"><b>${esc(c.column)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div><div class="plain">${profileLine(c.profile)}</div></td>
       <td>${statusPill(c.status)}${problemList(c.problems)}${c.assignee ? `<div class="small muted">Assigned to ${esc(c.assignee)}</div>` : ""}${c.comments ? `<div class="small muted">${plural(c.comments, "comment")}</div>` : ""}</td><td class="mono">${esc(c.source || "—")}${c.extra_sources.length ? `<div class="muted small">+ ${esc(c.extra_sources.join(", "))}</div>` : ""}</td>
@@ -455,14 +457,56 @@ async function showTableProgress(name) {
       <td><button class="sm" data-open-t="${esc(r.table.name)}" data-open-c="${esc(c.column)}">Open</button></td></tr>`).join("")}</tbody></table></div></div>`;
 }
 $("#progressOut").addEventListener("click", e => { const b = e.target.closest("[data-progress]"); if (b) { showTableProgress(b.dataset.progress).then(() => $("#tableProgress").scrollIntoView({ behavior: "smooth" })); } });
+$("#tableProgress").addEventListener("submit", async e => {
+  if (e.target.id !== "signoffForm") return;
+  e.preventDefault();
+  const by = S.config.user || $("#signoffWho")?.value.trim() || "";
+  if (!S.config.user && by) store.set("reviewer", by);
+  try {
+    S.signoff = await api(P("/signoffs"), { method: "POST", body: JSON.stringify({ target_table: S.signoff.table.id, note: $("#signoffNote").value, by }) });
+    $("#signoffBox").innerHTML = signoffHtml(S.signoff); toast(`Signed off as version ${S.signoff.state.version}.`); loadReviews();
+  } catch (err) { toast(err.message); }
+});
 $("#tableProgress").addEventListener("click", e => {
   if (e.target.closest("[data-close-progress]")) { S.progressTable = null; $("#tableProgress").innerHTML = ""; return; }
   if (e.target.closest("[data-queue-table]")) { const r = S.progressDetail; startQueue(r.table.name, queueFields(r.columns, r.table.name)); return; }
   if (e.target.closest("[data-edit-rules]")) { openRules(); return; }
+  if (e.target.closest("[data-queue-changed]")) { const s = S.signoff; startQueue(`${tableName(s.table.id)}: changed since version ${s.state.version}`, s.state.changed_fields.map(column => ({ table: s.table.name, column }))); return; }
+  const cmp = e.target.closest("[data-compare]"); if (cmp) { showComparison(+cmp.dataset.compare); return; }
   if (e.target.closest("[data-load-sql]")) { showLoadSql(); return; }
   const m = e.target.closest("[data-map-table]"); if (m) { $("#mapTable").value = m.dataset.mapTable; location.hash = "#bulk"; $("#mapBtn").click(); return; }
   openField(e);
 });
+/* ---------------- sign-off ---------------- */
+function signoffPill(s) {
+  if (!s?.version) return `<span class="muted small">—</span>`;
+  return s.changed ? `<span class="pill" style="color:var(--research);background:var(--research-bg)">Changed since v${s.version}</span>`
+    : `<span class="pill" style="color:var(--use);background:var(--use-bg)">Signed off v${s.version}</span>`;
+}
+function signoffHtml(s) {
+  const st = s.state, ready = s.readiness, next = st.version + 1, xlsxUrl = v => P(`/signoffs/${v}.xlsx?table=${encodeURIComponent(s.table.id)}`);
+  const status = !st.version ? `<p class="muted small" style="margin:4px 0 0">Not signed off yet. Signing off freezes this table's mapping and rules as version 1, so everyone can see what was agreed and what changed after.</p>`
+    : st.changed ? `<div class="warnbox" style="margin-top:8px"><b>Changed since version ${st.version}</b> <span class="muted">(signed off by ${esc(st.signed_by)}, ${esc(st.signed_at.slice(0, 10))})</span>
+        <ul class="problems small">${st.changes.slice(0, 20).map(c => `<li>${esc(c)}</li>`).join("")}${st.changes.length > 20 ? `<li>…and ${st.changes.length - 20} more</li>` : ""}</ul>
+        <div class="row" style="margin-top:6px">${st.changed_fields.length && can("reviewer") ? `<button class="sm" data-queue-changed>Review ${plural(st.changed_fields.length, "changed field")} one by one</button>` : ""}<button class="sm" data-compare="${st.version}">Compare with version ${st.version}</button></div></div>`
+    : `<p class="small" style="margin:4px 0 0">${signoffPill(st)} <span class="muted">by ${esc(st.signed_by)}, ${esc(st.signed_at.slice(0, 10))}. Nothing has changed since.</span>${st.note ? `<span class="cbody muted"> “${esc(st.note)}”</span>` : ""}</p>`;
+  const blockers = [ready.open.length ? `${plural(ready.open.length, "field")} still open` : "", ready.stale.length ? `${plural(ready.stale.length, "decision")} to recheck` : ""].filter(Boolean).join(" and ");
+  const form = !s.can_sign || (st.version && !st.changed) ? "" : ready.ready
+    ? `<form id="signoffForm" class="row" style="margin-top:10px">${S.config.user ? "" : `<label for="signoffWho" class="hide">Your name</label><input id="signoffWho" maxlength="120" style="max-width:180px" placeholder="Your name" value="${esc(me())}" required>`}
+        <label for="signoffNote" class="hide">Note</label><input id="signoffNote" maxlength="1000" style="flex:1;min-width:200px" placeholder="Note, such as where it was agreed (optional)"><button class="sm primary">Sign off as version ${next}</button></form>`
+    : `<p class="muted small" style="margin:8px 0 0">To sign off, settle every field first: ${esc(blockers)}.</p>`;
+  const history = s.versions.length ? `<details class="more" style="margin-top:8px"><summary>${plural(s.versions.length, "signed-off version")}</summary><ul class="versions">${s.versions.map(v => `<li><div><b>v${v.version}</b> ${esc(v.signed_by)} <span class="muted">· ${esc(v.created_at.slice(0, 16).replace("T", " "))}</span>${v.note ? `<div class="muted cbody">${esc(v.note)}</div>` : ""}</div>
+      <span class="row"><a class="btn sm" href="${xlsxUrl(v.version)}">Excel</a><button class="sm" data-compare="${v.version}">Changes since</button></span></li>`).join("")}</ul></details>` : "";
+  return `<div class="rules"><div class="row"><h3 style="margin:0">Sign-off</h3></div>${status}${form}${history}<div id="compareOut"></div></div>`;
+}
+async function showComparison(version) {
+  try {
+    const d = await api(P(`/signoffs/compare?table=${encodeURIComponent(S.signoff.table.id)}&version=${version}`));
+    const items = d.fields.map(f => f.text).concat(d.rules_changed ? ["The table rules changed."] : []);
+    $("#compareOut").innerHTML = `<div class="recorded" style="margin:10px 0 0"><b>Changes since version ${d.version}</b>${items.length ? `<ul class="list small">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="muted small" style="margin:4px 0 0">None: the mapping matches version ${d.version}.</p>`}</div>`;
+  } catch (err) { toast(err.message); }
+}
+
 /* ---------------- table rules and draft SQL ---------------- */
 function rulesHtml(t) {
   const r = t.rules, reviewer = can("reviewer");

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import re
 import zipfile
@@ -9,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -18,6 +19,7 @@ from .excel import workbook
 from .export import COLUMNS as SHEET_COLUMNS, bulk_requests, result_row, to_csv
 from .feedback import MAX_ASSIGNEE, MAX_COMMENT, MAX_EXTRA_SOURCES, S2T_COLUMNS, display_table
 from .profiles import profile_key, profile_sql
+from .signoff import FIELD_COLUMNS, MAX_NOTE, compare, describe, field_rows, info_rows, snapshot
 from .table_rules import (JOIN_TYPES, MAX_JOINS, for_display, join_text, load_sql, normalize_rules,
                           rule_warnings, suggested_rules)
 from .security import AuthConfig, Principal, RateLimiter, SecurityMiddleware, require, role_for
@@ -111,6 +113,12 @@ class TableRulesRequest(BaseModel):
     author: str = Field(default="", max_length=120)
 
 
+class SignOffRequest(BaseModel):
+    target_table: str = Field(max_length=500)
+    note: str = Field(default="", max_length=MAX_NOTE)
+    by: str = Field(default="", max_length=120)
+
+
 RULE_COLUMNS = ["target_table", "driving_table", "joins", "filters", "key_columns", "keep_on_duplicates", "grain",
                 "notes", "saved_by", "saved_at"]
 USAGE_COLUMNS = ["source_table", "source_column", "source_datatype", "target_table", "target_column", "status",
@@ -128,6 +136,16 @@ class MemberRequest(BaseModel):
 
 class VisibilityRequest(BaseModel):
     visibility: str
+
+
+def index_page() -> str:
+    """The page, with each script and stylesheet link tagged by a hash of the file, so browsers fetch the new
+    files after an upgrade instead of reusing cached ones from the last version."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    for name in ("app.css", "app.js"):
+        digest = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
+        html = html.replace(f'"/static/{name}"', f'"/static/{name}?v={digest}"')
+    return html
 
 
 async def read_upload(file: UploadFile) -> bytes:
@@ -347,6 +365,38 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                     suggested=None if saved else for_display(suggested_rules(statuses, target, e.source)),
                     warnings=rule_warnings(rules, statuses, target, e.source), join_types=list(JOIN_TYPES))
 
+    def current_snapshot(e, target, statuses=None, rules=None) -> dict:
+        statuses = statuses if statuses is not None else e.feedback.field_statuses()
+        rules = rules if rules is not None else e.feedback.table_rules()
+        return snapshot(target, statuses, (rules.get(target.id) or {}).get("rules"))
+
+    def signoff_state(e, target, latest=None, current=None) -> dict:
+        """The latest signed-off version of a table, and whether the mapping still matches it."""
+        latest = latest if latest is not None else e.feedback.signoff(target.id)
+        if not latest:
+            return dict(version=0, changed=False, changes=[])
+        diff = compare(latest["snapshot"], current or current_snapshot(e, target))
+        changes = [describe(c) for c in diff["fields"]] + (["The table rules changed."] if diff["rules_changed"] else [])
+        return dict(version=latest["version"], signed_by=latest["signed_by"], signed_at=latest["created_at"],
+                    note=latest["note"], changed=diff["changed"], changes=changes,
+                    changed_fields=[c["column"] for c in diff["fields"] if c["change"] != "removed"], rules_changed=diff["rules_changed"])
+
+    def readiness(e, target) -> dict:
+        """What stops a table from being signed off: fields still open, and decisions the metadata no longer supports."""
+        statuses = e.feedback.field_statuses()
+        open_fields, stale = [], []
+        for c in target.columns:
+            row = statuses.get((target.id, c.name))
+            if not row or row["status"] not in ("mapped", "no_source"):
+                open_fields.append(c.name)
+            elif decision_problems(e, row):
+                stale.append(c.name)
+        return dict(open=open_fields, stale=stale, ready=bool(target.columns) and not open_fields and not stale)
+
+    def signoff_view(e, target, role: str) -> dict:
+        return dict(table=target.to_dict(), versions=e.feedback.signoffs(target.id), state=signoff_state(e, target),
+                    readiness=readiness(e, target), can_sign=role == "owner")
+
     def need_ai(rerank: bool, user: Principal | None = None, role: str | None = None):
         if not rerank:
             return
@@ -358,9 +408,11 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             limit(user, "ai")
 
     # ------------------------------------------------------------------ meta
+    page = index_page()
+
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html")
+        return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
     @app.get("/healthz")
     def health():
@@ -788,14 +840,17 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                     profile=profiles.get(profile_key(target, c.name))))
             table_status = statuses.get((target.id, ""))
             return dict(table=target.to_dict(), table_status=table_status, columns=columns)
-        tables = []
+        tables, signed, rules = [], e.feedback.latest_signoffs(), e.feedback.table_rules()
         for t in e.target.tables:
             counts = dict(mapped=0, no_source=0, needs_research=0, todo=0)
             for c in t.columns:
                 counts[(statuses.get((t.id, c.name)) or {}).get("status", "todo")] += 1
             done = counts["mapped"] + counts["no_source"]
+            state = signoff_state(e, t, signed[t.id], current_snapshot(e, t, statuses, rules)) if t.id in signed \
+                else dict(version=0, changed=False)
             tables.append(dict(table=t.name, id=t.id, logical_name=t.logical_name, columns=len(t.columns),
-                               done=done, **counts))
+                               done=done, signoff=dict(version=state["version"], changed=state["changed"],
+                                                       signed_at=state.get("signed_at", "")), **counts))
         return tables
 
     @app.get("/api/projects/{pid}/table-rules")
@@ -836,6 +891,71 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             name = re.sub(r"[^A-Za-z0-9_.-]", "_", target.short_name)
             headers["Content-Disposition"] = f'attachment; filename="load_{name}.sql"'
         return PlainTextResponse(sql, headers=headers)
+
+    @app.get("/api/projects/{pid}/signoffs")
+    def get_signoffs(pid: str, table: str, request: Request):
+        _, p, role = access(request, pid)
+        e = engine(p)
+        return signoff_view(e, target_ref(e, table, None)[0], role)
+
+    @app.post("/api/projects/{pid}/signoffs")
+    def post_signoff(pid: str, body: SignOffRequest, request: Request):
+        """Freeze the table's current mapping as the next numbered version. Needs the owner role."""
+        user, p, role = access(request, pid, "owner")
+        limit(user, "write")
+        e = engine(p)
+        target, _ = target_ref(e, body.target_table, None)
+        ready = readiness(e, target)
+        if ready["open"]:
+            raise HTTPException(400, f"{len(ready['open'])} field{'s are' if len(ready['open']) != 1 else ' is'} still "
+                                     f"open ({', '.join(ready['open'][:5])}{'…' if len(ready['open']) > 5 else ''}). "
+                                     "Settle every field as mapped or no source before signing off.")
+        if ready["stale"]:
+            raise HTTPException(400, f"Recheck {', '.join(ready['stale'][:5])} first: the metadata changed since "
+                                     "they were decided.")
+        current = current_snapshot(e, target)
+        state = signoff_state(e, target, current=current)
+        if state["version"] and not state["changed"]:
+            raise HTTPException(400, f"Nothing changed since version {state['version']}.")
+        by = actor(user, body.by)
+        try:
+            saved = e.feedback.sign_off(target_table=target.id, snapshot=current, signed_by=by, note=body.note)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        p.audit(by, "table_signed_off", target=target.id, version=saved["version"])
+        return signoff_view(e, target, role)
+
+    @app.get("/api/projects/{pid}/signoffs/compare")
+    def compare_signoffs(pid: str, table: str, request: Request, version: int = 0, to: int = 0):
+        """What changed between a signed-off version (default the latest) and another version (default now)."""
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        target, _ = target_ref(e, table, None)
+        old = e.feedback.signoff(target.id, version or None)
+        if old is None:
+            raise HTTPException(404, f"{target.name} has no signed-off version{f' {version}' if version else ''}.")
+        new = e.feedback.signoff(target.id, to) if to else dict(version=0, snapshot=current_snapshot(e, target))
+        if new is None:
+            raise HTTPException(404, f"{target.name} has no version {to}.")
+        diff = compare(old["snapshot"], new["snapshot"])
+        for change in diff["fields"]:
+            change["text"] = describe(change)
+        return dict(diff, version=old["version"], to=new["version"])
+
+    @app.get("/api/projects/{pid}/signoffs/{version}.xlsx")
+    def signoff_xlsx(pid: str, version: int, table: str, request: Request):
+        """A signed-off version as Excel: who signed it and the rules, then every field as frozen."""
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        target, _ = target_ref(e, table, None)
+        saved = e.feedback.signoff(target.id, version)
+        if saved is None:
+            raise HTTPException(404, f"{target.name} has no version {version}.")
+        data = workbook([("Sign-off", ["item", "value"], info_rows(saved)),
+                         (target.name, FIELD_COLUMNS, field_rows(saved["snapshot"]))])
+        name = re.sub(r"[^A-Za-z0-9_.-]", "_", target.short_name)
+        return Response(data, media_type=XLSX,
+                        headers={"Content-Disposition": f'attachment; filename="s2t_{name}_v{version}.xlsx"'})
 
     @app.post("/api/projects/{pid}/map-table")
     def map_table(pid: str, body: MatchRequest, request: Request):
@@ -1026,15 +1146,21 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         rows = e.feedback.s2t_rows()
         statuses = e.feedback.field_statuses()
         summary = []
+        signed, all_rules = e.feedback.latest_signoffs(), e.feedback.table_rules()
         for t in e.target.tables:
             counts = {s: 0 for s in ("mapped", "no_source", "needs_research")}
             for c in t.columns:
                 status = (statuses.get((t.id, c.name)) or {}).get("status")
                 if status:
                     counts[status] += 1
+            state = signoff_state(e, t, signed[t.id], current_snapshot(e, t, statuses, all_rules)) \
+                if t.id in signed else {}
             summary.append(dict(target_table=t.name, fields=len(t.columns), mapped=counts["mapped"],
                                 no_source=counts["no_source"], needs_research=counts["needs_research"],
-                                to_do=len(t.columns) - sum(counts.values())))
+                                to_do=len(t.columns) - sum(counts.values()),
+                                signed_off_version=state.get("version") or "", signed_off_by=state.get("signed_by", ""),
+                                signed_off_at=state.get("signed_at", ""),
+                                changed_since_sign_off=("yes" if state.get("changed") else "no") if state else ""))
         sheets = [("Summary", list(summary[0]) if summary else ["target_table"], summary)]
         saved = e.feedback.table_rules()
         if saved:
