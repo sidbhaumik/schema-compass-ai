@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -45,6 +46,12 @@ CREATE TABLE IF NOT EXISTS assignments (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS assignments_field ON assignments(target_table, target_column, id);
+CREATE TABLE IF NOT EXISTS table_rules (
+    id INTEGER PRIMARY KEY,
+    target_table TEXT NOT NULL, rules TEXT NOT NULL, author TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS table_rules_table ON table_rules(target_table, id);
 """
 MAX_COMMENT = 2000
 MAX_ASSIGNEE = 120
@@ -227,6 +234,24 @@ class FeedbackStore:
                 "SELECT a.* FROM assignments a WHERE a.id = (SELECT max(b.id) FROM assignments b "
                 "WHERE b.target_table = a.target_table AND b.target_column = a.target_column)")
             return {(r["target_table"], r["target_column"]): dict(r) for r in rows if r["assignee"]}
+
+    # ------------------------------------------------------- table rules
+    def save_table_rules(self, *, target_table: str, rules: dict, author: str) -> dict:
+        """Save a target table's joins, filters and keys. Earlier versions are kept."""
+        author = (author or "").strip()
+        if not author:
+            raise ValueError("Your name is required.")
+        row = self._write("table_rules", dict(target_table=target_table, rules=json.dumps(rules, sort_keys=True),
+                                              author=author))
+        return dict(row, rules=rules)
+
+    def table_rules(self) -> dict[str, dict]:
+        """The current rules of each target table that has any, keyed by target table id."""
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT r.*, n.versions FROM table_rules r JOIN (SELECT target_table, count(*) AS versions, "
+                "max(id) AS last FROM table_rules GROUP BY target_table) n ON r.id = n.last")
+            return {r["target_table"]: dict(r, rules=json.loads(r["rules"])) for r in rows}
 
     def s2t_rows(self) -> list[dict]:
         """Every settled field (mapped or confirmed as having no source), one row each."""

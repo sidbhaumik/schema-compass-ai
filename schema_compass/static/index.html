@@ -164,10 +164,34 @@
 </dialog>
 <dialog id="sqlDlg" style="max-width:760px">
   <form method="dialog">
-    <h2>Profile query</h2>
+    <h2 id="sqlTitle">Profile query</h2>
     <p class="muted small" id="sqlFor" style="margin-top:0"></p>
-    <textarea id="sqlText" rows="14" class="mono small" readonly aria-label="Profile query"></textarea>
-    <div class="actions" style="justify-content:flex-end"><button type="button" id="sqlCopy">Copy</button><button class="primary" value="ok">Close</button></div>
+    <textarea id="sqlText" rows="16" class="mono small" wrap="off" readonly aria-labelledby="sqlTitle"></textarea>
+    <div class="actions" style="justify-content:flex-end"><a class="btn hide" id="sqlDownload">Download .sql</a><button type="button" id="sqlCopy">Copy</button><button class="primary" value="ok">Close</button></div>
+  </form>
+</dialog>
+<dialog id="rulesDlg" style="max-width:780px">
+  <form method="dialog" id="rulesForm">
+    <h2>Table rules <span class="mono small muted" id="rulesFor"></span></h2>
+    <p class="muted small" style="margin-top:0">How the source tables fit together for this target table. The draft SQL and the S2T sheet use these rules. Earlier versions are kept.</p>
+    <div class="cols2">
+      <div><label for="rDriving">Driving table</label><div class="ta"><input id="rDriving" required placeholder="The source table with one row per target row" role="combobox" aria-expanded="false" autocomplete="off"></div></div>
+      <div><label for="rDrivingAlias">Alias <span style="font-weight:400">(optional)</span></label><input id="rDrivingAlias" maxlength="64" class="mono" placeholder="Its short name"></div>
+    </div>
+    <h3 style="margin:14px 0 4px">Joins</h3>
+    <div id="rJoins" class="joins"></div>
+    <button type="button" class="sm" id="rAddJoin">Add a join</button>
+    <label for="rFilters" style="margin-top:12px">Filters <span style="font-weight:400">(a WHERE condition, optional)</span></label>
+    <textarea id="rFilters" rows="2" maxlength="2000" class="mono small" placeholder="RTN_TXN.RTN_DT >= '2023-01-01'"></textarea>
+    <div class="cols2" style="margin-top:10px">
+      <div><label for="rKeys">Key columns <span style="font-weight:400">(target, comma-separated)</span></label><input id="rKeys" class="mono" placeholder="return_id"><div class="muted small" id="rKeysHint"></div></div>
+      <div><label for="rDedup">When a key repeats, keep the first row by <span style="font-weight:400">(ORDER BY, optional)</span></label><input id="rDedup" maxlength="500" class="mono" placeholder="RTN_TXN.UPD_TS DESC"></div>
+    </div>
+    <label for="rGrain" style="margin-top:10px">One row per <span style="font-weight:400">(optional)</span></label><input id="rGrain" maxlength="300" placeholder="Returned order line">
+    <label for="rNotes" style="margin-top:10px">Notes <span style="font-weight:400">(optional)</span></label><textarea id="rNotes" rows="2" maxlength="2000" placeholder="Why the joins and filters are what they are"></textarea>
+    <div id="rWhoWrap"><label for="rWho" style="margin-top:10px">Your name</label><input id="rWho" maxlength="120" style="max-width:260px"></div>
+    <div class="small" id="rulesMsg" style="color:var(--research);margin-top:8px"></div>
+    <div class="actions" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save rules</button></div>
   </form>
 </dialog>
 <dialog id="projectDlg" style="max-width:680px">

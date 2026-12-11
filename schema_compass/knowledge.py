@@ -178,10 +178,14 @@ class KnowledgeBase:
     def add_s2t_xlsx(self, path: Path):
         from openpyxl import load_workbook  # optional dependency
 
-        sheet = load_workbook(path, read_only=True).active
-        rows = sheet.iter_rows(values_only=True)
-        header = [str(h or "") for h in next(rows)]
-        self.add_s2t_rows((dict(zip(header, r)) for r in rows), path.name)
+        book = load_workbook(path, read_only=True)
+        sheets = [book.active] + [ws for ws in book.worksheets if ws is not book.active]
+        for sheet in sheets:  # every tab: an S2T workbook has a summary first, then one sheet per table
+            rows = sheet.iter_rows(values_only=True)
+            header = [str(h or "") for h in next(rows, ())]
+            if header:
+                self.add_s2t_rows((dict(zip(header, r)) for r in rows),
+                                  path.name if len(sheets) == 1 else f"{path.name} ({sheet.title})")
 
     def add_slack_export(self, path: Path):
         """Accept a Slack channel export (list of messages) and group messages by thread."""

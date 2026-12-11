@@ -107,3 +107,8 @@ kbd{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;bord
 .seg{display:inline-flex;gap:4px;margin-left:10px}.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .linkish{background:none;border:0;padding:0;color:var(--accent);cursor:pointer;font-size:.9rem;text-decoration:underline;text-underline-offset:2px}
 .feed{margin:2px 0 6px}
+.rules{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px;background:var(--soft);font-size:.9rem}
+.rules dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:6px 0 0}.rules dt{color:var(--muted);font-weight:600}.rules dd{margin:0;overflow-wrap:anywhere}
+.joins{display:grid;gap:8px;margin-bottom:8px}
+.join{display:grid;grid-template-columns:90px minmax(0,1.4fr) 110px minmax(0,2fr) auto;gap:6px;align-items:start}
+@media (max-width:700px){.join{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.rules dl{grid-template-columns:minmax(0,1fr)}}

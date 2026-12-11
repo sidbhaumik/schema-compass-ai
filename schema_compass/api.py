@@ -18,6 +18,8 @@ from .excel import workbook
 from .export import COLUMNS as SHEET_COLUMNS, bulk_requests, result_row, to_csv
 from .feedback import MAX_ASSIGNEE, MAX_COMMENT, MAX_EXTRA_SOURCES, S2T_COLUMNS, display_table
 from .profiles import profile_key, profile_sql
+from .table_rules import (JOIN_TYPES, MAX_JOINS, for_display, join_text, load_sql, normalize_rules,
+                          rule_warnings, suggested_rules)
 from .security import AuthConfig, Principal, RateLimiter, SecurityMiddleware, require, role_for
 from .workspace import Project, Workspace, list_samples, read_table_file, valid_email
 
@@ -89,6 +91,28 @@ class AssignRequest(BaseModel):
     by: str = Field(default="", max_length=120)
 
 
+class JoinRule(BaseModel):
+    table: str = Field(default="", max_length=500)
+    alias: str = Field(default="", max_length=64)
+    type: str = Field(default="left", max_length=10)
+    on: str = Field(default="", max_length=1000)
+
+
+class TableRulesRequest(BaseModel):
+    target_table: str = Field(max_length=500)
+    driving_table: str = Field(default="", max_length=500)
+    driving_alias: str = Field(default="", max_length=64)
+    joins: list[JoinRule] = Field(default_factory=list, max_length=MAX_JOINS)
+    filters: str = Field(default="", max_length=2000)
+    key_columns: list[str] = Field(default_factory=list, max_length=50)
+    dedup_order: str = Field(default="", max_length=500)
+    grain: str = Field(default="", max_length=300)
+    notes: str = Field(default="", max_length=2000)
+    author: str = Field(default="", max_length=120)
+
+
+RULE_COLUMNS = ["target_table", "driving_table", "joins", "filters", "key_columns", "keep_on_duplicates", "grain",
+                "notes", "saved_by", "saved_at"]
 USAGE_COLUMNS = ["source_table", "source_column", "source_datatype", "target_table", "target_column", "status",
                  "role", "mapping_type", "transformation"]
 
@@ -313,6 +337,16 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             found.sort(key=lambda u: (u["target_table"], u["target_column"]))
         return uses
 
+    def rules_for(e, target) -> dict:
+        """A target table's saved rules (or a suggested start), with what the draft SQL can't do yet."""
+        statuses, saved = e.feedback.field_statuses(), e.feedback.table_rules().get(target.id)
+        rules = saved["rules"] if saved else None
+        return dict(table=target.to_dict(), rules=for_display(rules),
+                    saved_by=saved["author"] if saved else "", saved_at=saved["created_at"] if saved else "",
+                    versions=saved["versions"] if saved else 0,
+                    suggested=None if saved else for_display(suggested_rules(statuses, target, e.source)),
+                    warnings=rule_warnings(rules, statuses, target, e.source), join_types=list(JOIN_TYPES))
+
     def need_ai(rerank: bool, user: Principal | None = None, role: str | None = None):
         if not rerank:
             return
@@ -508,21 +542,22 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
 
     # -------------------------------------------------------------- matching
     @app.get("/api/projects/{pid}/suggest")
-    def suggest(pid: str, request: Request, q: str = "", table: str = "", limit: int = 12):
-        """Typeahead: tables, or columns of a chosen table."""
+    def suggest(pid: str, request: Request, q: str = "", table: str = "", limit: int = 12, side: str = "target"):
+        """Typeahead: tables, or columns of a chosen table, on the target side or the source side."""
         _, p, _ = access(request, pid)
         e = engine(p)
+        catalog = e.source if side == "source" else e.target
         limit = max(1, min(limit, 50))
         term = q.strip().casefold()
         if table.strip():
             try:
-                t = e.target.find_table(table)
+                t = catalog.find_table(table)
             except ValueError:
                 return []
             return [dict(kind="column", value=c.name, label=c.logical_name or "", detail=c.data_type or "")
                     for c in t.columns if not term or term in c.name.casefold()
                     or term in (c.logical_name or "").casefold()][:limit]
-        hits = [t for t in e.target.tables if not term or term in t.name.casefold()
+        hits = [t for t in catalog.tables if not term or term in t.name.casefold()
                 or term in (t.logical_name or "").casefold()]
         hits.sort(key=lambda t: (not t.short_name.casefold().startswith(term), t.name))
         return [dict(kind="table", value=t.name, label=t.logical_name or "", detail=t.platform.title(),
@@ -763,6 +798,45 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                done=done, **counts))
         return tables
 
+    @app.get("/api/projects/{pid}/table-rules")
+    def get_table_rules(pid: str, table: str, request: Request):
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        return rules_for(e, target_ref(e, table, None)[0])
+
+    @app.put("/api/projects/{pid}/table-rules")
+    def put_table_rules(pid: str, body: TableRulesRequest, request: Request):
+        """Save how a target table's sources join, filter and dedupe. Earlier versions are kept."""
+        user, p, _ = access(request, pid, "reviewer")
+        limit(user, "write")
+        e = engine(p)
+        target, _ = target_ref(e, body.target_table, None)
+        author = actor(user, body.author)
+        try:
+            rules = normalize_rules(body.model_dump(), e.source, target)
+            e.feedback.save_table_rules(target_table=target.id, rules=rules, author=author)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        p.audit(author, "table_rules_saved", target=target.id, joins=len(rules["joins"]))
+        return rules_for(e, target)
+
+    @app.get("/api/projects/{pid}/load-sql")
+    def get_load_sql(pid: str, table: str, request: Request, download: bool = False):
+        """A draft load query for one target table, with checks, for someone to run where they have access."""
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        target, _ = resolve(e, table, None)
+        saved = e.feedback.table_rules().get(target.id)
+        try:
+            sql = load_sql(target, saved["rules"] if saved else None, e.feedback.field_statuses(), e.source)
+        except ValueError as error:
+            raise HTTPException(409, str(error))
+        headers = {}
+        if download:
+            name = re.sub(r"[^A-Za-z0-9_.-]", "_", target.short_name)
+            headers["Content-Disposition"] = f'attachment; filename="load_{name}.sql"'
+        return PlainTextResponse(sql, headers=headers)
+
     @app.post("/api/projects/{pid}/map-table")
     def map_table(pid: str, body: MatchRequest, request: Request):
         user, p, role = access(request, pid)
@@ -962,6 +1036,19 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                 no_source=counts["no_source"], needs_research=counts["needs_research"],
                                 to_do=len(t.columns) - sum(counts.values())))
         sheets = [("Summary", list(summary[0]) if summary else ["target_table"], summary)]
+        saved = e.feedback.table_rules()
+        if saved:
+            rule_rows = []
+            for t in e.target.tables:
+                if t.id not in saved:
+                    continue
+                r = saved[t.id]["rules"]
+                rule_rows.append(dict(target_table=t.name, driving_table=f"{display_table(r['driving_table'])} AS "
+                                      f"{r['driving_alias']}", joins=join_text(r), filters=r["filters"],
+                                      key_columns=", ".join(r["key_columns"]), keep_on_duplicates=r["dedup_order"],
+                                      grain=r["grain"], notes=r["notes"], saved_by=saved[t.id]["author"],
+                                      saved_at=saved[t.id]["created_at"]))
+            sheets.append(("Table rules", RULE_COLUMNS, rule_rows))
         for table in dict.fromkeys(r["target_table"] for r in rows):
             sheets.append((table, S2T_COLUMNS, [r for r in rows if r["target_table"] == table]))
         return Response(workbook(sheets), media_type=XLSX,

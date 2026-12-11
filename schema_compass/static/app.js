@@ -441,11 +441,12 @@ $("#staleCard").addEventListener("click", e => {
 });
 async function showTableProgress(name) {
   S.progressTable = name;
-  let r; try { r = await api(P(`/progress?table=${encodeURIComponent(name)}`)); } catch (err) { $("#tableProgress").innerHTML = ""; S.progressTable = null; return; }
+  let r, rules; try { [r, rules] = await Promise.all([api(P(`/progress?table=${encodeURIComponent(name)}`)), api(P(`/table-rules?table=${encodeURIComponent(name)}`)).catch(() => null)]); } catch (err) { $("#tableProgress").innerHTML = ""; S.progressTable = null; return; }
   const reviewer = can("reviewer"), open = queueFields(r.columns, r.table.name).length;
-  S.progressDetail = r;
+  S.progressDetail = r; S.rulesInfo = rules;
   $("#tableProgress").innerHTML = `<div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0" class="mono">${esc(r.table.name)}</h2><span class="spacer"></span>
     ${reviewer && open ? `<button class="sm primary" data-queue-table>Review ${plural(open, "open field")} one by one</button><button class="sm" data-map-table="${esc(r.table.name)}">Review in bulk</button>` : ""}<span class="muted small">Mapping sheet:</span><a class="btn sm" href="${P(`/map-table.xlsx?table=${encodeURIComponent(r.table.id)}`)}">Excel</a><a class="btn sm" href="${P(`/map-table.csv?table=${encodeURIComponent(r.table.id)}`)}">CSV</a><button class="sm ghost" data-close-progress>Close</button></div>
+    ${rules ? `<div id="rulesBox">${rulesHtml(rules)}</div>` : ""}
     <div class="scroll"><table class="grid"><thead><tr><th>Target column</th><th>Status</th><th>Source</th><th>How</th><th>Load rule</th><th>By</th><th></th></tr></thead><tbody>${r.columns.map(c => `<tr>
       <td class="mono"><b>${esc(c.column)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div><div class="plain">${profileLine(c.profile)}</div></td>
       <td>${statusPill(c.status)}${problemList(c.problems)}${c.assignee ? `<div class="small muted">Assigned to ${esc(c.assignee)}</div>` : ""}${c.comments ? `<div class="small muted">${plural(c.comments, "comment")}</div>` : ""}</td><td class="mono">${esc(c.source || "—")}${c.extra_sources.length ? `<div class="muted small">+ ${esc(c.extra_sources.join(", "))}</div>` : ""}</td>
@@ -457,9 +458,79 @@ $("#progressOut").addEventListener("click", e => { const b = e.target.closest("[
 $("#tableProgress").addEventListener("click", e => {
   if (e.target.closest("[data-close-progress]")) { S.progressTable = null; $("#tableProgress").innerHTML = ""; return; }
   if (e.target.closest("[data-queue-table]")) { const r = S.progressDetail; startQueue(r.table.name, queueFields(r.columns, r.table.name)); return; }
+  if (e.target.closest("[data-edit-rules]")) { openRules(); return; }
+  if (e.target.closest("[data-load-sql]")) { showLoadSql(); return; }
   const m = e.target.closest("[data-map-table]"); if (m) { $("#mapTable").value = m.dataset.mapTable; location.hash = "#bulk"; $("#mapBtn").click(); return; }
   openField(e);
 });
+/* ---------------- table rules and draft SQL ---------------- */
+function rulesHtml(t) {
+  const r = t.rules, reviewer = can("reviewer");
+  const body = r ? `<dl><dt>From</dt><dd class="mono">${esc(r.driving_table)} AS ${esc(r.driving_alias)}</dd>
+      ${r.joins.map(j => `<dt>${esc(j.type[0].toUpperCase() + j.type.slice(1))} join</dt><dd class="mono">${esc(j.table)} AS ${esc(j.alias)} ON ${esc(j.on)}</dd>`).join("")}
+      ${r.filters ? `<dt>Filters</dt><dd class="mono">${esc(r.filters)}</dd>` : ""}
+      ${r.key_columns.length ? `<dt>Key</dt><dd><span class="mono">${esc(r.key_columns.join(", "))}</span>${r.dedup_order ? ` <span class="muted">· when a key repeats, keep the first by</span> <span class="mono">${esc(r.dedup_order)}</span>` : ""}</dd>` : ""}
+      ${r.grain ? `<dt>One row per</dt><dd>${esc(r.grain)}</dd>` : ""}${r.notes ? `<dt>Notes</dt><dd class="cbody">${esc(r.notes)}</dd>` : ""}</dl>
+      <div class="muted small" style="margin-top:6px">Saved by ${esc(t.saved_by)}, ${esc(t.saved_at.slice(0, 10))}${t.versions > 1 ? ` · version ${t.versions}` : ""}</div>
+      ${t.warnings.length ? `<ul class="problems small">${t.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}`
+    : `<p class="muted small" style="margin:4px 0 0">Not set yet. Say which source table drives this table, how the others join, and which columns identify one row, so the S2T sheet is complete and the draft SQL runs.${t.suggested ? ` From the approved mappings, a likely start is <span class="mono">${esc(t.suggested.driving_table)}</span>${t.suggested.joins.length ? `, joined to <span class="mono">${esc(t.suggested.joins.map(j => j.table).join(", "))}</span>` : ""}.` : ""}</p>`;
+  return `<div class="rules"><div class="row"><h3 style="margin:0">Table rules</h3><span class="spacer"></span>${reviewer ? `<button class="sm" data-edit-rules>${r ? "Edit rules" : "Set rules"}</button>` : ""}<button class="sm" data-load-sql>Draft SQL</button></div>${body}</div>`;
+}
+const suggestSources = q => api(P(`/suggest?side=source&q=${encodeURIComponent(q)}`));
+function addJoin(j = {}) {
+  const types = S.rulesInfo?.join_types || ["inner", "left", "full"], kind = j.type || "left";
+  $("#rJoins").insertAdjacentHTML("beforeend", `<div class="join"><select data-j="type" aria-label="Join type">${types.map(x => `<option value="${x}"${x === kind ? " selected" : ""}>${x.toUpperCase()}</option>`).join("")}</select>
+    <div class="ta"><input data-j="table" aria-label="Joined table" placeholder="Source table" value="${esc(j.table || "")}" role="combobox" aria-expanded="false" autocomplete="off"></div>
+    <input data-j="alias" aria-label="Alias" class="mono" placeholder="Alias" maxlength="64" value="${esc(j.alias || "")}">
+    <input data-j="on" aria-label="Join condition" class="mono" placeholder="A.ID = B.ID" maxlength="1000" value="${esc(j.on || "")}">
+    <button type="button" class="sm ghost" data-j-remove>Remove</button></div>`);
+  typeahead($("#rJoins").lastElementChild.querySelector('[data-j="table"]'), suggestSources);
+}
+function openRules() {
+  const t = S.rulesInfo, r = t.rules || t.suggested || { driving_table: "", driving_alias: "", joins: [], filters: "", key_columns: [], dedup_order: "", grain: "", notes: "" };
+  $("#rulesFor").textContent = t.table.name;
+  $("#rDriving").value = r.driving_table; $("#rDrivingAlias").value = r.driving_alias || "";
+  $("#rJoins").innerHTML = ""; r.joins.forEach(j => addJoin(j));
+  $("#rFilters").value = r.filters; $("#rKeys").value = r.key_columns.join(", "); $("#rDedup").value = r.dedup_order;
+  $("#rGrain").value = r.grain; $("#rNotes").value = r.notes;
+  const cols = (S.progressDetail?.columns || []).map(c => c.column);
+  $("#rKeysHint").textContent = cols.length ? `Columns: ${cols.slice(0, 12).join(", ")}${cols.length > 12 ? "…" : ""}` : "";
+  $("#rWhoWrap").classList.toggle("hide", !!S.config.user); $("#rWho").value = me(); $("#rWho").required = !S.config.user;
+  $("#rulesMsg").textContent = ""; $("#rulesDlg").showModal();
+  const emptyOn = [...document.querySelectorAll('#rJoins [data-j="on"]')].find(x => !x.value);
+  (emptyOn || (r.driving_table ? $("#rFilters") : $("#rDriving"))).focus();
+}
+typeahead($("#rDriving"), suggestSources);
+$("#rAddJoin").addEventListener("click", () => { addJoin(); $("#rJoins").lastElementChild.querySelector('[data-j="table"]').focus(); });
+$("#rJoins").addEventListener("click", e => { const b = e.target.closest("[data-j-remove]"); if (b) b.closest(".join").remove(); });
+$("#rulesForm").addEventListener("submit", async e => {
+  if (e.submitter?.value === "cancel") return;
+  e.preventDefault();
+  const joins = [...$("#rJoins").children].map(row => Object.fromEntries([...row.querySelectorAll("[data-j]")].map(x => [x.dataset.j, x.value.trim()])));
+  const author = S.config.user || $("#rWho").value.trim();
+  const body = { target_table: S.rulesInfo.table.id, driving_table: $("#rDriving").value.trim(), driving_alias: $("#rDrivingAlias").value.trim(), joins,
+    filters: $("#rFilters").value, key_columns: $("#rKeys").value.split(",").map(s => s.trim()).filter(Boolean), dedup_order: $("#rDedup").value,
+    grain: $("#rGrain").value, notes: $("#rNotes").value, author };
+  if (!S.config.user && author) store.set("reviewer", author);
+  try {
+    S.rulesInfo = await api(P("/table-rules"), { method: "PUT", body: JSON.stringify(body) });
+    $("#rulesDlg").close(); $("#rulesBox").innerHTML = rulesHtml(S.rulesInfo); toast("Table rules saved.");
+  } catch (err) { $("#rulesMsg").textContent = err.message; }
+});
+async function showSql(url, title, about, download) {
+  const res = await fetch(url, { headers: { "X-Schema-Compass": "1" } });
+  if (!res.ok) { let m = res.statusText; try { m = (await res.json()).detail || m; } catch {} throw new Error(m); }
+  $("#sqlTitle").textContent = title; $("#sqlFor").textContent = about; $("#sqlText").value = await res.text();
+  $("#sqlDownload").classList.toggle("hide", !download); if (download) $("#sqlDownload").href = download;
+  $("#sqlDlg").showModal(); $("#sqlText").scrollTop = 0;
+}
+async function showLoadSql() {
+  const t = S.rulesInfo.table, q = `?table=${encodeURIComponent(t.id)}`;
+  try {
+    await showSql(P(`/load-sql${q}`), "Draft load query", `Builds ${t.name} from the approved mappings and the table rules, then checks row counts${S.rulesInfo.rules?.key_columns.length ? " and repeated keys" : ""}. Schema Compass doesn't run it: fix every line marked TODO, then run it where you have access.`, P(`/load-sql${q}&download=true`));
+  } catch (err) { toast(err.message); }
+}
+
 function openField(e) {
   const b = e.target.closest("[data-open-t]"); if (!b) return false;
   $("#tTable").value = b.dataset.openT; $("#tColumn").value = b.dataset.openC; location.hash = "#find"; $("#findForm").requestSubmit(); return true;
@@ -522,10 +593,7 @@ $("#srcDetail").addEventListener("click", async e => {
   if (e.target.closest("[data-profile-sql]")) {
     const t = S.srcDetail.table;
     try {
-      const res = await fetch(P(`/profile-sql?table=${encodeURIComponent(t.id)}`), { headers: { "X-Schema-Compass": "1" } });
-      if (!res.ok) throw new Error(res.statusText);
-      $("#sqlFor").textContent = `Profiles every column of ${t.name} in ${t.platform === "DATABRICKS" ? "Databricks" : "Snowflake"} SQL. Run it where you have access, check the result, save it as CSV, and upload it under Project setup → Column profiles.`;
-      $("#sqlText").value = await res.text(); $("#sqlDlg").showModal();
+      await showSql(P(`/profile-sql?table=${encodeURIComponent(t.id)}`), "Profile query", `Profiles every column of ${t.name} in ${t.platform === "DATABRICKS" ? "Databricks" : "Snowflake"} SQL. Run it where you have access, check the result, save it as CSV, and upload it under Project setup → Column profiles.`);
     } catch (err) { toast(err.message); }
     return;
   }

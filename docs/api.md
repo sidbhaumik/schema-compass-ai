@@ -28,7 +28,7 @@ The web app's API is scoped to projects. Interactive docs are at **http://127.0.
 | `GET` / `DELETE` | `/api/projects/{id}` | Project details and stats, or delete (owners) |
 | `POST` | `/api/projects/{id}/metadata/{source\|target}` | Upload metadata (multipart `file`, optional `platform`) and get a quality report, with `stale_decisions`: how many recorded decisions the new metadata no longer supports |
 | `GET` / `POST` / `DELETE` | `/api/projects/{id}/knowledge` | Search, add or remove reference documents, including glossaries |
-| `GET` | `/api/projects/{id}/suggest?q=&table=` | Typeahead for target tables and columns |
+| `GET` | `/api/projects/{id}/suggest?q=&table=&side=target` | Typeahead for tables and columns, on the target side (default) or `side=source` |
 | `POST` | `/api/projects/{id}/match` | `{"table": ..., "column": ..., "rerank": false}` returns the decision, advice, trace, candidates and evidence, plus `recorded`: the reviewer decision on record, if any |
 | `POST` | `/api/projects/{id}/map-table` | Map every column of a table (also `GET .../map-table.csv?table=` or `.xlsx`, with recorded decisions and reviewer dropdowns) |
 | `POST` | `/api/projects/{id}/bulk` | Upload a list of target fields; returns rows and an export name, downloadable at `GET .../exports/{name}.csv` or `.xlsx` |
@@ -42,6 +42,9 @@ The web app's API is scoped to projects. Interactive docs are at **http://127.0.
 | `POST` | `/api/projects/{id}/assign` | `{"target_table", "target_column", "assignee", "by"}` assigns a field; an empty assignee clears it. Behind sign-in, assignees are email addresses |
 | `GET` | `/api/projects/{id}/assigned?to=&include_done=false` | Assigned fields still open (or all), optionally one person's, with status and latest comment |
 | `POST` / `DELETE` | `/api/projects/{id}/profiles/{source\|target}` | Upload (multipart `file`) or remove column profiles (owners); returns how many columns matched |
+| `GET` | `/api/projects/{id}/table-rules?table=` | A target table's driving table, joins, filters, key columns and duplicate rule, with a suggested start when none are saved and warnings about what the draft SQL can't do yet |
+| `PUT` | `/api/projects/{id}/table-rules` | Save a target table's rules (reviewer). Earlier versions are kept |
+| `GET` | `/api/projects/{id}/load-sql?table=&download=false` | A draft load query for a target table, with row-count and duplicate-key checks, as text (or a `.sql` download) |
 | `GET` | `/api/projects/{id}/profile-sql?table=&side=source` | A Snowflake or Databricks query that profiles every column of a table, as text |
 | `GET` | `/api/projects/{id}/stale` | Recorded decisions the current metadata no longer supports: a target or source column dropped or renamed, or a data type changed |
 | `GET` | `/api/projects/{id}/sources?q=` | Search source columns by name, business name, description or table |
