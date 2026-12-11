@@ -6,23 +6,26 @@ whether the agreed version still holds, and which fields need another look if it
 """
 from __future__ import annotations
 
-from .catalog import Table
-from .feedback import display_table
 import json
 
+from .catalog import Table
+from .feedback import display_table
+from .quality import describe as rules_text, summary as rules_summary
 from .table_rules import for_display, join_text
 from .value_maps import summary as map_summary
 
-COMPARED = ("status", "source", "mapping_type", "transformation", "extra_sources", "data_type", "value_map")
+COMPARED = ("status", "source", "mapping_type", "transformation", "extra_sources", "data_type", "value_map", "quality")
 LABELS = dict(status="status", source="source", mapping_type="mapping type", transformation="load rule",
-              extra_sources="other sources", data_type="target type", value_map="value mapping")
+              extra_sources="other sources", data_type="target type", value_map="value mapping",
+              quality="quality rules")
 FIELD_COLUMNS = ["target_column", "data_type", "status", "source_table", "source_column", "mapping_type",
-                 "transformation", "additional_sources", "value_mapping", "reviewer", "notes", "decided_at"]
+                 "transformation", "additional_sources", "value_mapping", "quality_rules", "reviewer", "notes", "decided_at"]
 VALUE_COLUMNS = ["target_column", "source_value", "target_value", "other_values"]
 MAX_NOTE = 1000
 
 
-def snapshot(target: Table, statuses: dict, rules: dict | None, value_maps: dict | None = None) -> dict:
+def snapshot(target: Table, statuses: dict, rules: dict | None, value_maps: dict | None = None,
+             quality: dict | None = None) -> dict:
     """The table's current mapping as it would be frozen: one entry per target column, and the rules."""
     fields = []
     for column in target.columns:
@@ -34,7 +37,8 @@ def snapshot(target: Table, statuses: dict, rules: dict | None, value_maps: dict
                            extra_sources=[x for x in (row.get("extra_sources") or "").split("|") if x],
                            reviewer=row.get("reviewer", ""), note=row.get("note", ""),
                            decided_at=row.get("created_at", ""), decision_id=row.get("id"),
-                           value_map=_frozen_map((value_maps or {}).get((target.id, column.name)))))
+                           value_map=_frozen_map((value_maps or {}).get((target.id, column.name))),
+                           quality=_frozen_rules((quality or {}).get((target.id, column.name)))))
     counts = {s: sum(f["status"] == s for f in fields) for s in ("mapped", "no_source", "needs_research", "todo")}
     return dict(table=target.name, fields=fields, rules=for_display(rules), counts=counts)
 
@@ -46,13 +50,21 @@ def _frozen_map(value_map: dict | None) -> dict | None:
                 default_value=value_map.get("default_value", ""))
 
 
+def _frozen_rules(rules: dict | None) -> dict | None:
+    if not rules:
+        return None
+    return {k: v for k, v in rules.items() if k not in ("author", "created_at", "versions")}
+
+
 def _view(field: dict) -> dict:
     source = f"{field['source_table']}.{field['source_column']}".strip(".") if field["source_table"] else ""
     value_map = field.get("value_map")  # snapshots before value mappings have none
     return dict(status=field["status"], source=source, mapping_type=field["mapping_type"],
                 transformation=field["transformation"], extra_sources=", ".join(field["extra_sources"]),
                 data_type=field["data_type"], value_map=json.dumps(value_map, sort_keys=True) if value_map else "",
-                value_map_text=map_summary(value_map))
+                value_map_text=map_summary(value_map),
+                quality=json.dumps(field.get("quality"), sort_keys=True) if field.get("quality") else "",
+                quality_text=rules_summary(field.get("quality")))
 
 
 def compare(old: dict, new: dict) -> dict:
@@ -85,9 +97,9 @@ def describe(change: dict) -> str:
     parts = []
     for label in change["what"]:
         key = next(k for k, v in LABELS.items() if v == label)
-        if key == "value_map":
-            old, new = change["before"]["value_map_text"] or "none", change["after"]["value_map_text"] or "none"
-            parts.append(f"value mapping changed ({old} → {new})" if old == new else f"value mapping {old} → {new}")
+        if key in ("value_map", "quality"):
+            old, new = change["before"][f"{key}_text"] or "none", change["after"][f"{key}_text"] or "none"
+            parts.append(f"{label} changed ({old})" if old == new else f"{label} {old} → {new}")
             continue
         old, new = change["before"][key] or "none", change["after"][key] or "none"
         if key in ("status", "mapping_type"):
@@ -100,7 +112,8 @@ def field_rows(snap: dict) -> list[dict]:
     return [dict(target_column=f["column"], data_type=f["data_type"], status=f["status"].replace("_", " "),
                  source_table=f["source_table"], source_column=f["source_column"], mapping_type=f["mapping_type"],
                  transformation=f["transformation"], additional_sources=", ".join(f["extra_sources"]),
-                 value_mapping=map_summary(f.get("value_map")), reviewer=f["reviewer"], notes=f["note"],
+                 value_mapping=map_summary(f.get("value_map")), quality_rules=rules_text(f.get("quality")),
+                 reviewer=f["reviewer"], notes=f["note"],
                  decided_at=f["decided_at"]) for f in snap["fields"]]
 
 

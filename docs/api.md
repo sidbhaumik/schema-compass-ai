@@ -49,6 +49,8 @@ The web app's API is scoped to projects. Interactive docs are at **http://127.0.
 | `PUT` | `/api/projects/{id}/value-map` | Save a field's value mapping (reviewer). An empty list removes it; earlier versions are kept |
 | `POST` | `/api/projects/{id}/value-map/import` | Replace a field's value mapping from a CSV or Excel file with `source_value` and `target_value` columns (multipart: `table`, `column`, `file`) |
 | `GET` | `/api/projects/{id}/value-map.csv?table=&column=` | A field's value mapping as CSV |
+| `GET` | `/api/projects/{id}/quality-rules?table=&column=` | A field's data quality rules (required, unique, allowed values, pattern, minimum, maximum, maximum length, note), rules its source profile or value mapping suggests, and warnings such as a required field nothing fills yet |
+| `PUT` | `/api/projects/{id}/quality-rules` | Save a field's data quality rules (reviewer). Saving none clears them; earlier versions are kept |
 | `GET` | `/api/projects/{id}/signoffs?table=` | A table's signed-off versions, whether the mapping changed since the latest (with each change described), what stops a sign-off, and whether you may sign off |
 | `POST` | `/api/projects/{id}/signoffs` | Sign off a table as its next version (owner). Every field must be settled and none need rechecking |
 | `GET` | `/api/projects/{id}/signoffs/compare?table=&version=&to=` | What changed between a signed-off version (default the latest) and another version (default the current mapping) |

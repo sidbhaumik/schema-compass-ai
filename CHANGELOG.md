@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Data quality rules
+- Set the acceptance criteria for each target field: required, unique, allowed values, a pattern (regular expression), a minimum and maximum, and a maximum length, with an optional note. Open them from **Rules** in a table's progress view or **Add rules** on a decision in **Find a source**. Every save is kept.
+- Suggestions come from the mapped source column's profile (no nulls, all-distinct values, minimum and maximum) and from the field's value mapping (its target values as the allowed values).
+- **Draft SQL** adds one check query over the load's output that counts the rows breaking each rule, written for Snowflake (`REGEXP_LIKE`) or Databricks (`RLIKE`). It warns when a required field has nothing filling it yet.
+- The S2T Excel sheet has a **Data quality rules** tab. Sign-offs freeze the rules, so a changed rule marks the table as changed since its last sign-off.
+
 ## 1.9.0 (2026-12-10)
 
 ### Value mappings

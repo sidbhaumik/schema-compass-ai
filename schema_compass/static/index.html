@@ -210,6 +210,25 @@
     <div class="actions" style="justify-content:flex-end"><button type="button" class="ghost hide" id="valuesClear">Remove the mapping</button><span class="spacer"></span><button value="cancel" formnovalidate>Close</button><button class="primary" value="ok" id="valuesSave">Save</button></div>
   </form>
 </dialog>
+<dialog id="qualityDlg" style="max-width:600px">
+  <form method="dialog" id="qualityForm">
+    <h2>Data quality rules <span class="mono small muted" id="qualityFor"></span></h2>
+    <p class="muted small" id="qualityAbout" style="margin-top:0"></p>
+    <div id="qualityWarn"></div>
+    <div id="qualitySuggest"></div>
+    <div class="row" style="gap:18px"><label class="toggle"><input type="checkbox" id="qRequired"> Required (no empty values)</label><label class="toggle"><input type="checkbox" id="qUnique"> Unique (no repeated values)</label></div>
+    <label for="qAllowed">Allowed values <span class="muted small">(one per line; leave empty for any)</span></label>
+    <textarea id="qAllowed" rows="4" class="mono" maxlength="60000"></textarea>
+    <label for="qPattern">Pattern <span class="muted small">(regular expression the whole value must match, e.g. <code>[A-Z]{3}-[0-9]+</code>)</span></label>
+    <input id="qPattern" class="mono" maxlength="300">
+    <div class="row qrange" id="qRangeRow"><div><label for="qMin">Minimum</label><input id="qMin" maxlength="200"></div><div><label for="qMax">Maximum</label><input id="qMax" maxlength="200"></div><div id="qLengthWrap"><label for="qLength">Maximum length</label><input id="qLength" type="number" min="1" max="1000000" inputmode="numeric"></div></div>
+    <label for="qNote">Note <span class="muted small">(optional: why, or who asked for it)</span></label>
+    <input id="qNote" maxlength="500">
+    <div id="qualityWhoWrap"><label for="qualityWho">Your name</label><input id="qualityWho" maxlength="120" style="max-width:260px"></div>
+    <div class="small" id="qualityMsg" style="color:var(--research);margin-top:8px"></div>
+    <div class="actions" style="justify-content:flex-end"><button type="button" class="ghost hide" id="qualityClear">Remove all rules</button><span class="spacer"></span><button value="cancel" formnovalidate>Close</button><button class="primary" value="ok" id="qualitySave">Save</button></div>
+  </form>
+</dialog>
 <dialog id="projectDlg" style="max-width:680px">
   <form method="dialog">
     <h2>New mapping project</h2>
