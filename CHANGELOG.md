@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.0 (2026-12-10)
 
 ### Data quality rules
 - Set the acceptance criteria for each target field: required, unique, allowed values, a pattern (regular expression), a minimum and maximum, and a maximum length, with an optional note. Open them from **Rules** in a table's progress view or **Add rules** on a decision in **Find a source**. Every save is kept.
