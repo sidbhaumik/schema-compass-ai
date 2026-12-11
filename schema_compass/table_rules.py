@@ -291,9 +291,9 @@ def _select_lines(target: Table, statuses: dict, source: Catalog, aliases: dict[
             for i, (text, note) in enumerate(lines)], dict(counts=counts, exprs=exprs, value_maps=mapped_values)
 
 
-def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog,
-             value_maps: dict | None = None, quality: dict | None = None) -> str:
-    """A draft load query in the source platform's SQL, followed by checks to run on its result."""
+def build_query(target: Table, rules: dict | None, statuses: dict, source: Catalog, value_maps: dict | None = None,
+                table_ref=display_table) -> dict:
+    """The load query's parts. table_ref writes a source table's name (dbt models use source() calls)."""
     saved = bool(rules)
     rules = rules or suggested_rules(statuses, target, source)
     if not rules:
@@ -308,10 +308,10 @@ def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog,
     select, built = _select_lines(target, statuses, source, aliases, q, value_maps, platform)
     counts = built["counts"]
 
-    body = [f"FROM {display_table(rules['driving_table'])} AS {rules['driving_alias']}"]
+    body = [f"FROM {table_ref(rules['driving_table'])} AS {rules['driving_alias']}"]
     for join in joins:
         on = join["on"] or "1 = 0  -- TODO: how does this table join? (matches nothing until then)"
-        body.append(f"{join['type'].upper()} JOIN {display_table(join['table'])} AS {join['alias']}\n    ON {on}")
+        body.append(f"{join['type'].upper()} JOIN {table_ref(join['table'])} AS {join['alias']}\n    ON {on}")
     missing = [t for t in _used_tables(statuses, target, source) if t not in aliases]
     for table_id in missing:
         body.append(f"-- TODO: join {display_table(table_id)} (mapped fields read from it)")
@@ -323,6 +323,36 @@ def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog,
         keys = ", ".join(built["exprs"][k] for k in rules["key_columns"] if k in built["exprs"])
         dedup = f"QUALIFY ROW_NUMBER() OVER (PARTITION BY {keys} ORDER BY {rules['dedup_order']}) = 1"
     query = "SELECT\n" + "\n".join(select) + "\n" + "\n".join(body) + (f"\n{dedup}" if dedup else "")
+    return dict(saved=saved, rules=rules, platform=platform, q=q, query=query, from_part=from_part, built=built,
+                counts=counts, body=body, select=select, dedup=dedup)
+
+
+def draft_notes(target: Table, plan: dict, statuses: dict, quality: dict | None) -> list[str]:
+    """Comment lines for the top of a draft: warnings, then the table's grain and notes."""
+    rules, lines = plan["rules"], []
+    for column in target.columns:
+        required = (quality or {}).get((target.id, column.name), {}) or {}
+        row = statuses.get((target.id, column.name)) or {}
+        if required.get("required") and row.get("status") != "mapped" and not (
+                row.get("status") == "no_source" and is_expression(row.get("transformation") or "")):
+            lines.append(f"-- Warning: {column.name} is required but nothing fills it yet, so the quality check "
+                         "will count every row.")
+    if not plan["saved"]:
+        lines.append("-- No table rules saved yet: FROM uses the table most mapped fields read from. Add the joins "
+                     "under Table rules.")
+    if rules["grain"]:
+        lines.append(f"-- One row per: {_comment(rules['grain'])}")
+    if rules["notes"]:
+        lines += [f"-- Note: {_comment(line)}" for line in rules["notes"].splitlines() if line.strip()][:5]
+    return lines
+
+
+def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog,
+             value_maps: dict | None = None, quality: dict | None = None) -> str:
+    """A draft load query in the source platform's SQL, followed by checks to run on its result."""
+    plan = build_query(target, rules, statuses, source, value_maps)
+    saved, rules, platform, q, query = plan["saved"], plan["rules"], plan["platform"], plan["q"], plan["query"]
+    from_part, built, counts, body = plan["from_part"], plan["built"], plan["counts"], plan["body"]
 
     lang = "Databricks" if platform == "DATABRICKS" else "Snowflake"
     todo = sum(line.count("TODO") for line in query.splitlines())
@@ -330,20 +360,7 @@ def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog,
               f"-- {lang} SQL, run against the source. It is a draft: read every line marked TODO or check.",
               f"-- Fields: {counts['mapped']} mapped, {counts['no_source']} with no source, {counts['open']} still open. "
               f"{todo} TODO{'s' if todo != 1 else ''}."]
-    for column in target.columns:
-        required = (quality or {}).get((target.id, column.name), {}) or {}
-        row = statuses.get((target.id, column.name)) or {}
-        if required.get("required") and row.get("status") != "mapped" and not (
-                row.get("status") == "no_source" and is_expression(row.get("transformation") or "")):
-            header.append(f"-- Warning: {column.name} is required but nothing fills it yet, so the quality check "
-                          "will count every row.")
-    if not saved:
-        header.append("-- No table rules saved yet: FROM uses the table most mapped fields read from. Add the joins "
-                      "under Table rules.")
-    if rules["grain"]:
-        header.append(f"-- One row per: {_comment(rules['grain'])}")
-    if rules["notes"]:
-        header += [f"-- Note: {_comment(line)}" for line in rules["notes"].splitlines() if line.strip()][:5]
+    header += draft_notes(target, plan, statuses, quality)
 
     load = "\n".join("    " + line for line in query.splitlines())
     joined = "\n".join(line for line in body if not line.startswith("--"))

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### dbt export
+- **dbt project** (next to the S2T sheet downloads) and **dbt model** (in a table's **Table rules** box) download a dbt project built from the approved mappings: one model per target table, a `sources.yml` for the source tables it reads, and a `schema.yml` with descriptions from the target metadata and tests from the data quality rules.
+- The model is the Draft SQL load query with `source()` references: approved columns, load rules, value mappings as `CASE` expressions, joins, filters and dedupe. Lines still to finish are marked `TODO`.
+- Required becomes `not_null` (plus a blank-text check), unique becomes `unique`, allowed values become `accepted_values`, and pattern, range, maximum length and the table's key columns use generic tests shipped in the project, written for Snowflake and Databricks. It needs dbt 1.10 or later.
+- Tables with nothing approved yet are left out and listed in the project's README.
+
+### Fixed
+- Draft SQL, value mappings, quality checks and profile queries for Databricks now escape quotes and backslashes in text with a backslash (`'O\'K'`). Databricks read the doubled quote (`'O''K'`) as two joined strings, so values with an apostrophe lost it, and regular expressions lost their backslashes (`\d+` became `d+`). Snowflake SQL is unchanged.
+
 ## 1.10.0 (2026-12-10)
 
 ### Data quality rules

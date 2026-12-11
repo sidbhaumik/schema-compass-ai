@@ -25,6 +25,7 @@ from .quality import MAX_ALLOWED, normalize as normalize_quality, suggestions as
     summary as quality_summary
 from .value_maps import MAX_ENTRIES, normalize as normalize_values, parse_rows as value_rows_from, \
     summary as map_summary
+from .dbt import export as dbt_export
 from .table_rules import (JOIN_TYPES, MAX_JOINS, for_display, join_text, load_sql, normalize_rules,
                           rule_warnings, suggested_rules)
 from .security import AuthConfig, Principal, RateLimiter, SecurityMiddleware, require, role_for
@@ -1019,6 +1020,23 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             name = re.sub(r"[^A-Za-z0-9_.-]", "_", target.short_name)
             headers["Content-Disposition"] = f'attachment; filename="load_{name}.sql"'
         return PlainTextResponse(sql, headers=headers)
+
+    @app.get("/api/projects/{pid}/dbt.zip")
+    def get_dbt_zip(pid: str, request: Request, table: str | None = None):
+        """A dbt project with a model per target table, its sources, and tests from the data quality rules."""
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        targets = [resolve(e, table, None)[0]] if table else list(e.target.tables)
+        try:
+            data, models, left_out = dbt_export(p.meta.get("name") or "project", targets, e.feedback.table_rules(),
+                                                e.feedback.field_statuses(), e.source, e.feedback.value_maps(),
+                                                e.feedback.quality_rules())
+        except ValueError as error:
+            raise HTTPException(409, str(error))
+        name = re.sub(r"[^A-Za-z0-9_.-]", "_", targets[0].short_name if table else "project")
+        return Response(data, media_type="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="dbt_{name}.zip"',
+            "X-Models": str(len(models)), "X-Left-Out": str(len(left_out))})
 
     def value_field(e, table: str, column: str):
         target, field = target_ref(e, table, column)
