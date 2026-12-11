@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from schema_compass.api import create_app
-from schema_compass.notify import (DEFAULT_HOSTS, Event, Notifier, SmtpConfig, check_webhook, settings_view,
+from schema_compass.notify import (DEFAULT_HOSTS, Event, channel_kind, Notifier, SmtpConfig, check_webhook, settings_view,
                                    webhook_payload)
 from schema_compass.security import AuthConfig
 from schema_compass.workspace import Workspace
@@ -69,6 +69,13 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(content["actions"][0]["url"], "https://app.example/#find?project=p")
         self.assertIn("[Open in Schema Compass](https://app.example", webhook_payload(
             "https://acme.webhook.office.com/x", event)["text"])
+
+    def test_channel_kind_matches_whole_host_names(self):
+        self.assertEqual(channel_kind(SLACK), "slack")
+        self.assertEqual(channel_kind("https://prod-1.westus.logic.azure.com/x"), "workflow")
+        self.assertEqual(channel_kind("https://acme.webhook.office.com/x"), "text")
+        for lookalike in ("https://evilslack.com/x", "https://hooks.example/slack.com", "https://xlogic.azure.com/x"):
+            self.assertEqual(channel_kind(lookalike), "text")
 
     def test_smtp_from_env(self):
         self.assertIsNone(SmtpConfig.from_env({"SCHEMA_COMPASS_SMTP_HOST": "smtp.x"}))

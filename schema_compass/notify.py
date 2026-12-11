@@ -98,14 +98,29 @@ def _slack(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _on(host: str, domain: str) -> bool:
+    """True when host is domain itself or a subdomain of it (never a look-alike such as evil-domain)."""
+    return host == domain or host.endswith("." + domain)
+
+
+def channel_kind(url: str) -> str:
+    """slack, workflow (Teams Workflows, which take an Adaptive Card) or text (anything else)."""
+    host = (urlsplit(url).hostname or "").lower()
+    if _on(host, "slack.com"):
+        return "slack"
+    if _on(host, "logic.azure.com") or _on(host, "environment.api.powerplatform.com"):
+        return "workflow"
+    return "text"
+
+
 def webhook_payload(url: str, event: Event) -> dict:
-    esc = _slack if "slack.com" in url else (lambda s: s)
+    kind = channel_kind(url)
+    esc = _slack if kind == "slack" else (lambda s: s)
     body = esc(event.body[:600]).replace("\n", "\n> ") if event.body else ""
     text = f"*{esc(event.project)}*: {esc(event.title)}" + (f"\n> {body}" if body else "")
     if event.link:
-        text += f"\n<{event.link}|Open in Schema Compass>" if "slack.com" in url else f"\n[Open in Schema Compass]({event.link})"
-    host = (urlsplit(url).hostname or "").lower()
-    if host.endswith("logic.azure.com") or host.endswith("powerplatform.com"):  # Teams workflows take a card
+        text += f"\n<{event.link}|Open in Schema Compass>" if kind == "slack" else f"\n[Open in Schema Compass]({event.link})"
+    if kind == "workflow":  # Teams workflows take a card
         blocks = [dict(type="TextBlock", text=event.project, weight="Bolder", wrap=True),
                   dict(type="TextBlock", text=event.title, wrap=True)]
         if event.body:
@@ -182,8 +197,9 @@ class Notifier:
             lines += ["", event.body]
         if event.link:
             lines += ["", f"Open it in Schema Compass: {event.link}"]
-        lines += ["", "You get this because a field in this project was assigned to you or you commented on it. "
-                      "A project owner can turn these emails off under Project setup > Notifications."]
+        footer = ("You get this because a field in this project was assigned to you or you commented on it. "
+                  + "A project owner can turn these emails off under Project setup > Notifications.")
+        lines += ["", footer]
         message.set_content("\n".join(lines))
         return message
 
