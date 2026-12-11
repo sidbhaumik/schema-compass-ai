@@ -194,6 +194,22 @@
     <div class="actions" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save rules</button></div>
   </form>
 </dialog>
+<dialog id="valuesDlg" style="max-width:640px">
+  <form method="dialog" id="valuesForm">
+    <h2>Value mapping <span class="mono small muted" id="valuesFor"></span></h2>
+    <p class="muted small" id="valuesAbout" style="margin-top:0"></p>
+    <div class="vrow vhead small muted" aria-hidden="true"><span>Source value</span><span>Target value</span><span></span></div>
+    <div id="valuesRows" class="vrows"></div>
+    <div class="row" id="valuesTools" style="margin-top:8px"><button type="button" class="sm" id="valuesAdd">Add a row</button><button type="button" class="sm hide" id="valuesSuggest"></button><span class="spacer"></span>
+      <a class="btn sm" id="valuesCsv">Download CSV</a><label class="btn sm" for="valuesFile" id="valuesUpload" style="margin:0">Upload CSV or Excel</label><input type="file" id="valuesFile" accept=".csv,.xlsx" class="hide"></div>
+    <p class="muted small" id="valuesTip">Tip: paste two columns copied from a spreadsheet into a source value box. An upload replaces the list and saves it, using the columns <code>source_value</code> and <code>target_value</code>.</p>
+    <label for="valuesDefault">Any other source value</label>
+    <div class="row"><select id="valuesDefault" style="max-width:260px"><option value="null">Becomes empty (NULL)</option><option value="keep">Stays as it is</option><option value="value">Becomes…</option></select><input id="valuesDefaultValue" maxlength="200" class="hide" style="max-width:220px" placeholder="Other" aria-label="Value for any other source value"></div>
+    <div id="valuesWhoWrap"><label for="valuesWho" style="margin-top:10px">Your name</label><input id="valuesWho" maxlength="120" style="max-width:260px"></div>
+    <div class="small" id="valuesMsg" style="color:var(--research);margin-top:8px"></div>
+    <div class="actions" style="justify-content:flex-end"><button type="button" class="ghost hide" id="valuesClear">Remove the mapping</button><span class="spacer"></span><button value="cancel" formnovalidate>Close</button><button class="primary" value="ok" id="valuesSave">Save</button></div>
+  </form>
+</dialog>
 <dialog id="projectDlg" style="max-width:680px">
   <form method="dialog">
     <h2>New mapping project</h2>

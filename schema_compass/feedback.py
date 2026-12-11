@@ -59,6 +59,12 @@ CREATE TABLE IF NOT EXISTS signoffs (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     UNIQUE (target_table, version)
 );
+CREATE TABLE IF NOT EXISTS value_maps (
+    id INTEGER PRIMARY KEY,
+    target_table TEXT NOT NULL, target_column TEXT NOT NULL, value_map TEXT NOT NULL, author TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS value_maps_field ON value_maps(target_table, target_column, id);
 """
 MAX_COMMENT = 2000
 MAX_ASSIGNEE = 120
@@ -259,6 +265,30 @@ class FeedbackStore:
                 "SELECT r.*, n.versions FROM table_rules r JOIN (SELECT target_table, count(*) AS versions, "
                 "max(id) AS last FROM table_rules GROUP BY target_table) n ON r.id = n.last")
             return {r["target_table"]: dict(r, rules=json.loads(r["rules"])) for r in rows}
+
+    # ------------------------------------------------------- value mappings
+    def save_value_map(self, *, target_table: str, target_column: str, value_map: dict, author: str) -> dict:
+        """Save a field's value mapping (an empty list of entries clears it). Earlier versions are kept."""
+        author = (author or "").strip()
+        if not author:
+            raise ValueError("Your name is required.")
+        row = self._write("value_maps", dict(target_table=target_table, target_column=target_column,
+                                             value_map=json.dumps(value_map), author=author))
+        return dict(row, value_map=value_map)
+
+    def value_maps(self) -> dict[tuple[str, str], dict]:
+        """The current value mapping of each field that has one, keyed by (target table id, column)."""
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT v.*, n.versions FROM value_maps v JOIN (SELECT target_table, target_column, count(*) AS "
+                "versions, max(id) AS last FROM value_maps GROUP BY target_table, target_column) n ON v.id = n.last")
+            out = {}
+            for r in rows:
+                value_map = json.loads(r["value_map"])
+                if value_map.get("entries"):
+                    out[(r["target_table"], r["target_column"])] = dict(
+                        value_map, author=r["author"], created_at=r["created_at"], versions=r["versions"])
+            return out
 
     # ------------------------------------------------------- sign-off
     def sign_off(self, *, target_table: str, snapshot: dict, signed_by: str, note: str = "") -> dict:
