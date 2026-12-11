@@ -12,6 +12,12 @@ When teams migrate or consolidate data in Snowflake or Databricks, analysts spen
 - **Learns from reviewers.** Approved mappings rank first in later searches; rejected ones are suppressed.
 - **Metadata only.** It never reads your actual data rows.
 
+### Watch the walkthrough
+
+[![Schema Compass walkthrough video: 4 minutes 21 seconds, narrated](docs/walkthrough-video.jpg)](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.10.0/schema-compass-demo.mp4)
+
+A narrated tour for data and business analysts (4:21). It covers finding a source and its evidence, recording decisions, bulk mapping, value mappings, data quality rules, draft load SQL and sign-off, and how to adapt the app to your own migration. The link downloads the [MP4](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.10.0/schema-compass-demo.mp4) (12 MB). [Subtitles](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.10.0/schema-compass-demo.srt) and [chapter times](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.10.0/schema-compass-demo-chapters.txt) are also available. To record it again after changing the app, see [`scripts/demo`](scripts/demo/README.md).
+
 ## Contents
 
 - [Is it a fit?](#is-it-a-fit)
@@ -294,6 +300,7 @@ Out of the box, Schema Compass is single-user and has no sign-in, so keep it on 
 
 | Guide | Covers |
 | --- | --- |
+| [Walkthrough video](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.10.0/schema-compass-demo.mp4) | A narrated 4-minute tour of the whole workflow, from finding a source to sign-off |
 | [Adapting it to your domain](docs/adapt-to-your-domain.md) | Measuring accuracy on your own fields, glossaries, documents, adding samples and benchmarks |
 | [How matching works](docs/how-it-works.md) | Matching signals, how documents become evidence, confidence bands, scale |
 | [Deploying for a team](docs/deploy.md) | Sign-in modes, roles, Docker, VM, Databricks Apps |
