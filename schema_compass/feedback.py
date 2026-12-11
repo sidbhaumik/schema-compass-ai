@@ -52,6 +52,13 @@ CREATE TABLE IF NOT EXISTS table_rules (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS table_rules_table ON table_rules(target_table, id);
+CREATE TABLE IF NOT EXISTS signoffs (
+    id INTEGER PRIMARY KEY,
+    target_table TEXT NOT NULL, version INTEGER NOT NULL, signed_by TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '', snapshot TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    UNIQUE (target_table, version)
+);
 """
 MAX_COMMENT = 2000
 MAX_ASSIGNEE = 120
@@ -252,6 +259,44 @@ class FeedbackStore:
                 "SELECT r.*, n.versions FROM table_rules r JOIN (SELECT target_table, count(*) AS versions, "
                 "max(id) AS last FROM table_rules GROUP BY target_table) n ON r.id = n.last")
             return {r["target_table"]: dict(r, rules=json.loads(r["rules"])) for r in rows}
+
+    # ------------------------------------------------------- sign-off
+    def sign_off(self, *, target_table: str, snapshot: dict, signed_by: str, note: str = "") -> dict:
+        """Freeze a numbered version of a table's mapping. Versions are never changed or removed."""
+        signed_by, note = (signed_by or "").strip(), (note or "").strip()
+        if not signed_by:
+            raise ValueError("Your name is required.")
+        with closing(self._connect()) as db, db:
+            version = db.execute("SELECT coalesce(max(version), 0) + 1 FROM signoffs WHERE target_table = ?",
+                                 (target_table,)).fetchone()[0]
+            cursor = db.execute("INSERT INTO signoffs(target_table, version, signed_by, note, snapshot) "
+                                "VALUES (?, ?, ?, ?, ?)", (target_table, version, signed_by, note, json.dumps(snapshot)))
+            row = dict(db.execute("SELECT * FROM signoffs WHERE id = ?", (cursor.lastrowid,)).fetchone())
+        if self.on_write:
+            self.on_write(self.path)
+        return dict(row, snapshot=snapshot)
+
+    def signoffs(self, target_table: str) -> list[dict]:
+        """A table's signed-off versions, newest first, without their snapshots."""
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(
+                "SELECT id, target_table, version, signed_by, note, created_at FROM signoffs WHERE target_table = ? "
+                "ORDER BY version DESC", (target_table,))]
+
+    def signoff(self, target_table: str, version: int | None = None) -> dict | None:
+        """One signed-off version with its snapshot; the latest when no version is given."""
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT * FROM signoffs WHERE target_table = ? " +
+                             ("AND version = ?" if version is not None else "ORDER BY version DESC LIMIT 1"),
+                             (target_table, version) if version is not None else (target_table,)).fetchone()
+        return dict(dict(row), snapshot=json.loads(row["snapshot"])) if row else None
+
+    def latest_signoffs(self) -> dict[str, dict]:
+        """The latest signed-off version of every table that has one, with its snapshot."""
+        with closing(self._connect()) as db:
+            rows = db.execute("SELECT s.* FROM signoffs s WHERE s.version = (SELECT max(version) FROM signoffs t "
+                              "WHERE t.target_table = s.target_table)")
+            return {r["target_table"]: dict(dict(r), snapshot=json.loads(r["snapshot"])) for r in rows}
 
     def s2t_rows(self) -> list[dict]:
         """Every settled field (mapped or confirmed as having no source), one row each."""

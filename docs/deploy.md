@@ -20,8 +20,8 @@ In `proxy` mode each project has members with one of three roles:
 | Role | Can |
 | --- | --- |
 | Viewer | Search, see recommendations and decisions, export spreadsheets |
-| Reviewer | Everything a viewer can, plus approve or reject mappings, add documents, run bulk mapping and use AI review |
-| Owner | Everything a reviewer can, plus replace metadata, remove documents, manage members and visibility, view the activity log and delete the project |
+| Reviewer | Everything a viewer can, plus approve or reject mappings, comment and assign fields, set table rules, add documents, run bulk mapping and use AI review |
+| Owner | Everything a reviewer can, plus sign off tables, replace metadata, remove documents, manage members and visibility, view the activity log and delete the project |
 
 - **Owners:** whoever creates a project is its owner. Admins (`SCHEMA_COMPASS_ADMINS`) are owners of every project.
 - **Visibility:** new projects are visible only to their members. An owner adds people in **Project setup → Sharing**, or opens the project to everyone signed in, as viewers.

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Sign-off and frozen versions
+- Project owners can sign off a target table once every field is mapped or confirmed as having no source and nothing needs rechecking. A sign-off freezes a numbered version of every field's decision and the table rules, with who signed it, when and a note. Versions are never changed.
+- After a sign-off, any change to a decision, the table rules or the target metadata marks the table **Changed since v*N*** in the progress list. The table lists each change in plain words, and **Review changed fields one by one** opens them in the review queue. Sign off again to record the next version.
+- Download any version as Excel, compare it with the current mapping or another version, and see each table's signed-off version in the S2T Excel summary.
+
+### Fixed
+- After an upgrade, browsers load the new script and stylesheet instead of reusing cached ones from the previous version, which could break pages until a hard reload. The page now links each file with a hash of its contents and asks browsers to check for a new page every time.
+
 ## 1.7.0 (2026-12-10)
 
 ### Table rules and draft SQL

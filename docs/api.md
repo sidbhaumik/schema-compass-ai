@@ -45,6 +45,10 @@ The web app's API is scoped to projects. Interactive docs are at **http://127.0.
 | `GET` | `/api/projects/{id}/table-rules?table=` | A target table's driving table, joins, filters, key columns and duplicate rule, with a suggested start when none are saved and warnings about what the draft SQL can't do yet |
 | `PUT` | `/api/projects/{id}/table-rules` | Save a target table's rules (reviewer). Earlier versions are kept |
 | `GET` | `/api/projects/{id}/load-sql?table=&download=false` | A draft load query for a target table, with row-count and duplicate-key checks, as text (or a `.sql` download) |
+| `GET` | `/api/projects/{id}/signoffs?table=` | A table's signed-off versions, whether the mapping changed since the latest (with each change described), what stops a sign-off, and whether you may sign off |
+| `POST` | `/api/projects/{id}/signoffs` | Sign off a table as its next version (owner). Every field must be settled and none need rechecking |
+| `GET` | `/api/projects/{id}/signoffs/compare?table=&version=&to=` | What changed between a signed-off version (default the latest) and another version (default the current mapping) |
+| `GET` | `/api/projects/{id}/signoffs/{version}.xlsx?table=` | A signed-off version as Excel: sign-off details and rules, then every field as frozen |
 | `GET` | `/api/projects/{id}/profile-sql?table=&side=source` | A Snowflake or Databricks query that profiles every column of a table, as text |
 | `GET` | `/api/projects/{id}/stale` | Recorded decisions the current metadata no longer supports: a target or source column dropped or renamed, or a data type changed |
 | `GET` | `/api/projects/{id}/sources?q=` | Search source columns by name, business name, description or table |
