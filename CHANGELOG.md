@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0 (2026-12-10)
 
 ### Value mappings
 - Record how a field's source codes become target values (`A` to `ACTIVE`, `Y` to `true`), and what happens to any other value: empty, kept, or a fixed value. Open it from a decision on **Find a source** or from **Values** in a table's progress view. Paste two columns from a spreadsheet, upload a CSV or Excel file, or start from the example values in a source column profile. Every save is kept.
