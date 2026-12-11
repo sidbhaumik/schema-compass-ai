@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.12.0 (2026-12-11)
 
 ### Notifications
 - **Team channel:** project owners can connect a Slack or Microsoft Teams webhook under **Project setup → Notifications**. The channel hears when a field is assigned, someone comments, a table is signed off, or a metadata upload leaves decisions to recheck, with a link that opens the field. Owners choose which events to send and can send a test message.
