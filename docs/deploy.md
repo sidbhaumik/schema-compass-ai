@@ -78,5 +78,6 @@ You need Databricks CLI v1.0 or later, signed in with `databricks auth login --p
    - **To update later,** repeat step 3.
 
 - **Enabling AI review:** add a secret resource with the key `anthropic-api-key` holding your Anthropic key, uncomment the two lines at the end of `app.yaml`, and redeploy.
+- **Enabling email notifications:** add a secret resource with the key `smtp-password` holding your mail account's password, uncomment the SMTP lines at the end of `app.yaml`, fill in your mail server and sender, and redeploy. Your workspace must allow the app to reach the mail server and, for team channels, Slack or Teams. See [Notifications](configuration.md#notifications).
 - **Checking startup:** run `databricks apps logs schema-compass`. The log line `restored N files from /Volumes/...` confirms that storage is connected.
 - **Idle shutdown:** the app's compute stops when idle, so the first visit after a quiet spell can take a minute.

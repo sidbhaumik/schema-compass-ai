@@ -40,6 +40,9 @@ The web app's API is scoped to projects. Interactive docs are at **http://127.0.
 | `GET` | `/api/projects/{id}/discussion?table=&column=` | A target field's comments and assignee (also returned by `match` as `discussion`) |
 | `POST` | `/api/projects/{id}/comments` | `{"target_table", "target_column", "body", "author"}` adds a comment (reviewers). Behind sign-in the author is always the signed-in user |
 | `POST` | `/api/projects/{id}/assign` | `{"target_table", "target_column", "assignee", "by"}` assigns a field; an empty assignee clears it. Behind sign-in, assignees are email addresses |
+| `GET` | `/api/projects/{id}/notifications` | Where notifications go: the webhook's host and last four characters (never the URL), the events sent, whether email is on and available, and recent deliveries (owners) |
+| `PUT` | `/api/projects/{id}/notifications` | `{"webhook", "events", "email"}` saves them (owners). Leave `webhook` out (or `null`) to keep the saved one, or send `""` to remove it. `events` is any of `assigned`, `comment`, `signoff`, `recheck` |
+| `POST` | `/api/projects/{id}/notifications/test` | Posts a test message to the webhook now; 400 with the reason if it fails (owners) |
 | `GET` | `/api/projects/{id}/assigned?to=&include_done=false` | Assigned fields still open (or all), optionally one person's, with status and latest comment |
 | `POST` / `DELETE` | `/api/projects/{id}/profiles/{source\|target}` | Upload (multipart `file`) or remove column profiles (owners); returns how many columns matched |
 | `GET` | `/api/projects/{id}/table-rules?table=` | A target table's driving table, joins, filters, key columns and duplicate rule, with a suggested start when none are saved and warnings about what the draft SQL can't do yet |

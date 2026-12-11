@@ -14,6 +14,20 @@ Every setting for the server (`python -m schema_compass.cli serve`, the Docker i
 | Skip the sample project on first run | `--no-demo` | | the Retail acquisition sample is created |
 | AI review | `--no-ai` to disable | `ANTHROPIC_API_KEY`, `SCHEMA_COMPASS_MODEL`, `SCHEMA_COMPASS_EFFORT` | off without a key; `claude-opus-5-5` at `medium` effort |
 | Embeddings | `--embedding-model` | `SCHEMA_COMPASS_EMBEDDINGS` | off |
+| Email notifications | | `SCHEMA_COMPASS_SMTP_HOST`, `SCHEMA_COMPASS_SMTP_FROM`, and optionally `SCHEMA_COMPASS_SMTP_PORT`, `SCHEMA_COMPASS_SMTP_USER`, `SCHEMA_COMPASS_SMTP_PASSWORD`, `SCHEMA_COMPASS_SMTP_SECURITY` (`starttls`, `ssl` or `none`) | off; port 587 with `starttls` (465 with `ssl`) |
+| Links in notifications | | `SCHEMA_COMPASS_PUBLIC_URL` (the address people open the app at) | taken from the request (`X-Forwarded-Host` behind a proxy) |
+| Extra webhook hosts | | `SCHEMA_COMPASS_WEBHOOK_HOSTS` (comma-separated; `*.` wildcards allowed) | Slack and Microsoft Teams only |
+
+## Notifications
+
+Project owners set them under **Project setup → Notifications**:
+
+- **Team channel:** a Slack or Microsoft Teams webhook URL. The channel gets a message, with a link back to the field, when a field is assigned, someone comments, a table is signed off, or a metadata upload leaves decisions to recheck. Owners pick which of these to send, and **Send a test message** checks the URL.
+- **Email:** when a field is assigned to someone, they get an email. When someone comments on a field, its assignee and everyone who commented on it before get one. The author doesn't, and nobody gets email about their own action. Email only goes to people recorded by email address, which is always the case behind sign-in. It needs the SMTP settings above, and owners can turn it off per project.
+
+Delivery happens in the background, so a slow or broken channel never holds up the app. Each message sent, or failure with its reason, is recorded in the project's activity, and the last five show under **Recent deliveries**.
+
+Anyone with a webhook URL can post to its channel. Only owners can see or change one; the app shows just its host and last four characters. To stop the setting being used to reach other servers, webhooks must use `https` and go to Slack or Teams hosts (`hooks.slack.com`, `*.webhook.office.com`, `*.logic.azure.com`, `*.environment.api.powerplatform.com`). An admin can allow more with `SCHEMA_COMPASS_WEBHOOK_HOSTS`, for example a self-hosted Mattermost.
 
 ## AI review
 
