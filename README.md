@@ -86,7 +86,7 @@ Open **http://127.0.0.1:8000** and stop the server with `Ctrl+C`. Next time, `cd
 No clone needed. The image runs on Intel/AMD and Apple Silicon.
 
 ```bash
-docker run -d --name schema-compass -p 127.0.0.1:8000:8000 -v compass-data:/data ghcr.io/sidbhaumik/schema-compass-ai:1.6.0
+docker run -d --name schema-compass -p 127.0.0.1:8000:8000 -v compass-data:/data ghcr.io/sidbhaumik/schema-compass-ai:1.7.0
 ```
 
 Open **http://localhost:8000**.
