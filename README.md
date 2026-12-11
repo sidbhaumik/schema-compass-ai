@@ -36,7 +36,7 @@ When teams migrate or consolidate data in Snowflake or Databricks, analysts spen
 **What it doesn't do:**
 - It never reads data rows, so it can't confirm two columns hold the same values. You can upload a few statistics per column (optional [column profiles](#column-profiles-optional)) to make that check quicker, but still check samples before loading.
 - It suggests **one source column per target field**. Derived fields (calculated from several columns), joins and code translations show up as "no reliable source", or as a note, rather than a full transformation rule.
-- It doesn't write or run ETL. The output is a reviewed mapping (and an S2T spreadsheet) for your engineers.
+- It doesn't run ETL. The output is a reviewed mapping, an S2T spreadsheet and a draft load query per table for your engineers to finish and run.
 
 ## What accuracy to expect
 
@@ -252,7 +252,9 @@ Download the results as **Excel** or **CSV**. The download has the recommendatio
 
 - **Review offline:** fill in the downloaded mapping sheet's `reviewer_status` column (Mapped, No source, Needs research or Rejected), and optionally `mapped_source_table`, `mapped_source_column`, `mapping_type`, `transformation`, `additional_sources` and `notes`. Then upload it under **Import a reviewed spreadsheet**. A Mapped row with no mapped source accepts the suggested one. Blank statuses are skipped, and rows that match the recorded decision aren't repeated.
 - **Excel:** mapping sheets download as Excel with frozen headers, filters, coloured status and dropdowns for `reviewer_status` and `mapping_type`, so the reviewed file imports back cleanly. A second tab explains how to fill it in.
-- **Export:** the **S2T sheet** (Excel or CSV) gives every decided field with its source, mapping type, load rule, other sources, reviewer and notes. The Excel version starts with a progress summary and has one tab per target table. Upload it into the next wave's project as a reference document.
+- **Export:** the **S2T sheet** (Excel or CSV) gives every decided field with its source, mapping type, load rule, other sources, reviewer and notes. The Excel version starts with a progress summary and has one tab per target table. Upload it into the next wave's project as a reference document; every tab is read.
+- **Table rules:** a table's progress view has a **Table rules** box for what applies to the whole table: the driving table, the joins (inner, left or full, with their conditions), filters, the key columns that identify one row, which row to keep when a key repeats, and what one row means. Until rules are saved, it suggests a start from the approved mappings, and it warns when a mapped field reads from a table nothing joins. Every save is kept as a new version, and the S2T Excel sheet gets a **Table rules** tab.
+- **Draft SQL:** **Draft SQL** writes a load query for the table in the source platform's SQL from the approved mappings and the table rules. Direct mappings become column references, transformations written as SQL are used as written, and rules written as sentences, open fields and missing joins are marked `TODO`. Casts are added where the type changes. Checks follow: rows in the driving table, rows after joins and filters, rows the load produces, repeated keys and the target's row count. Schema Compass never runs it; copy or download it and run it where you have access.
 - **Decisions to recheck:** when you upload new metadata, Schema Compass checks every recorded decision against it. If a target or source column was dropped or renamed, or its data type changed, the decision is listed under **Decisions to recheck**, and the upload message says how many. Open each one, or select **Review these one by one**; a new decision clears the warning.
 
 ### 10. Browse the source system
