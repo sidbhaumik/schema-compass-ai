@@ -7,3 +7,4 @@ runs/
 .DS_Store
 .claude/
 workspace/
+demo-out/
