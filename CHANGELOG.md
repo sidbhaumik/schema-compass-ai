@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0 (2026-12-10)
 
 ### Sign-off and frozen versions
 - Project owners can sign off a target table once every field is mapped or confirmed as having no source and nothing needs rechecking. A sign-off freezes a numbered version of every field's decision and the table rules, with who signed it, when and a note. Versions are never changed.
