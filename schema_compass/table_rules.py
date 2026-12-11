@@ -242,7 +242,7 @@ def _source_column(source: Catalog, table_id: str, name: str) -> tuple[Table | N
 
 
 def _select_lines(target: Table, statuses: dict, source: Catalog, aliases: dict[str, str], q,
-                  value_maps: dict | None = None) -> tuple[list, dict]:
+                  value_maps: dict | None = None, platform: str = "SNOWFLAKE") -> tuple[list, dict]:
     lines, counts, exprs, mapped_values = [], dict(mapped=0, no_source=0, open=0, check=0), {}, []
     for column in target.columns:
         row = statuses.get((target.id, column.name)) or {}
@@ -267,7 +267,7 @@ def _select_lines(target: Table, statuses: dict, source: Catalog, aliases: dict[
             source_type = (col.data_type if col else None) or row.get("source_datatype") or ""
             if value_map:
                 mapped_values.append((column.name, expr, value_map, source_type))
-                expr = case_expression(expr, value_map, source_type, column.data_type)
+                expr = case_expression(expr, value_map, source_type, column.data_type, platform)
                 comment = "; ".join(filter(None, (comment, f"value mapping: {map_summary(value_map)}")))
             elif column.data_type and source_type and needs_cast(source_type, column.data_type):
                 expr = f"CAST({expr} AS {column.data_type})"
@@ -305,7 +305,7 @@ def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog,
     aliases = {rules["driving_table"]: rules["driving_alias"]}
     for join in joins:
         aliases.setdefault(join["table"], join["alias"])
-    select, built = _select_lines(target, statuses, source, aliases, q, value_maps)
+    select, built = _select_lines(target, statuses, source, aliases, q, value_maps, platform)
     counts = built["counts"]
 
     body = [f"FROM {display_table(rules['driving_table'])} AS {rules['driving_alias']}"]
@@ -364,7 +364,7 @@ def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog,
         number += 1
     for name, ref, value_map, source_type in built["value_maps"]:
         where = [f"({rules['filters']})"] if rules["filters"] else []
-        where += [f"{ref} IS NOT NULL", f"{ref} NOT IN ({source_list(value_map, source_type)})"]
+        where += [f"{ref} IS NOT NULL", f"{ref} NOT IN ({source_list(value_map, source_type, platform)})"]
         checks += ["", f"-- {number}. Source values for {name} that its value mapping doesn't list. This should return "
                        "no rows" + (", or only values meant to fall to the default." if value_map["default_kind"] != "null"
                                      else "."),

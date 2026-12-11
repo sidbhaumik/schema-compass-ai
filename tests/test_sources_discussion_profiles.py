@@ -83,6 +83,8 @@ class ProfileTests(unittest.TestCase):
         table.platform = "DATABRICKS"
         table.columns[0].name = "odd`name"
         self.assertIn("COUNT(DISTINCT `odd``name`)", profile_sql(table))
+        table.columns[1].name = "it's"
+        self.assertIn(r"'it\'s' AS column_name", profile_sql(table))
 
 
 class ApiTests(unittest.TestCase):

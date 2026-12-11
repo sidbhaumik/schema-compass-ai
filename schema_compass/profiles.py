@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 
 from .catalog import Catalog, Table
+from .value_maps import quote_text
 
 ALIASES = {
     "table": ("table_name", "table_physical_name", "table", "table_fqn", "fully_qualified_table_name"),
@@ -122,7 +123,7 @@ def profile_sql(table: Table) -> str:
         quote = lambda name: "`" + name.replace("`", "``") + "`"
     else:
         quote = lambda name: '"' + name.replace('"', '""') + '"'
-    literal = lambda text: "'" + text.replace("'", "''") + "'"
+    literal = lambda text: quote_text(text, table.platform)
     parts = []
     for column in table.columns:
         c = quote(column.name)

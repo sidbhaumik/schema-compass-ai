@@ -51,8 +51,20 @@ class UnitTests(unittest.TestCase):
                                          "STRING", "DATABRICKS"))
         self.assertIn("`code` IS NULL OR TRIM(`code`) = ''", bricks)
         self.assertIn("`code` RLIKE '^([A-Z]+)$'", bricks)
-        self.assertIn("NOT IN ('O''K')", bricks)
+        self.assertIn(r"NOT IN ('O\'K')", bricks)
         self.assertIn("NOT IN (1, 2)", "\n".join(check_columns("n", "n", dict(allowed=["1", "2"]), "INT", "SNOWFLAKE")))
+
+    def test_check_columns_escape_quotes_per_platform(self):
+        # Databricks joins adjacent literals ('O''K' reads as OK), so quotes and backslashes take a backslash.
+        rules = dict(allowed=["O'K", r"A\B"], pattern=r"\d+'s", min="A'", max="Z")
+        bricks = "\n".join(check_columns("code", "`code`", rules, "STRING", "DATABRICKS"))
+        self.assertIn(r"NOT IN ('O\'K', 'A\\B')", bricks)
+        self.assertIn(r"`code` RLIKE '^(\\d+\'s)$'", bricks)
+        self.assertIn(r"`code` < 'A\''", bricks)
+        snow = "\n".join(check_columns("code", "code", rules, "STRING", "SNOWFLAKE"))
+        self.assertIn(r"NOT IN ('O''K', 'A\B')", snow)
+        self.assertIn(r"REGEXP_LIKE(code, '\d+''s')", snow)
+        self.assertIn("code < 'A'''", snow)
 
     def test_suggestions(self):
         got = suggestions(dict(null_pct=0, row_count=50, distinct_count=50, min_value="1", max_value="99"), None, "INT")

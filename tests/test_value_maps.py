@@ -10,7 +10,9 @@ from openpyxl import Workbook, load_workbook
 
 from schema_compass.api import create_app
 from schema_compass.feedback import FeedbackStore
-from schema_compass.value_maps import case_expression, literal, normalize, parse_rows
+from schema_compass.catalog import Catalog, Column, Table
+from schema_compass.table_rules import load_sql
+from schema_compass.value_maps import case_expression, literal, normalize, parse_rows, quote_text, source_list
 from schema_compass.workspace import Workspace
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +45,35 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(flag, "CASE T.FLG\n        WHEN 'Y' THEN TRUE\n        WHEN 'N' THEN FALSE\n        ELSE NULL\n    END")
         kept = case_expression("T.CD", normalize([dict(source="1", target="10")], "keep"), "NUMBER(2,0)", "INT")
         self.assertTrue(kept.startswith("CAST(CASE T.CD\n        WHEN 1 THEN 10") and kept.endswith("ELSE T.CD\n    END AS INT)"))
+
+    def test_quotes_per_platform(self):
+        # Snowflake doubles a quote. Databricks joins adjacent literals ('O''K' reads as OK), so it uses \' and \\.
+        self.assertEqual(quote_text("O'K"), "'O''K'")
+        self.assertEqual(quote_text(r"C:\dir", "SNOWFLAKE"), r"'C:\dir'")
+        self.assertEqual(quote_text("O'K", "DATABRICKS"), r"'O\'K'")
+        self.assertEqual(quote_text(r"C:\dir\'", "DATABRICKS"), r"'C:\\dir\\\''")
+        self.assertEqual(literal("O'K", "STRING", "DATABRICKS"), r"'O\'K'")
+        self.assertEqual(literal("7", "INT", "DATABRICKS"), "7")
+        vm = normalize([dict(source="O'K", target="Fine"), dict(source="N", target="Don't")], "value", "It's other")
+        self.assertEqual(case_expression("t.cd", vm, "STRING", "STRING", "DATABRICKS"),
+                         "CASE t.cd\n        WHEN 'O\\'K' THEN 'Fine'\n        WHEN 'N' THEN 'Don\\'t'\n"
+                         "        ELSE 'It\\'s other'\n    END")
+        self.assertEqual(case_expression("t.cd", vm, "STRING", "STRING"),
+                         "CASE t.cd\n        WHEN 'O''K' THEN 'Fine'\n        WHEN 'N' THEN 'Don''t'\n"
+                         "        ELSE 'It''s other'\n    END")
+        self.assertEqual(source_list(vm, "STRING", "DATABRICKS"), r"'O\'K', 'N'")
+        self.assertEqual(source_list(vm, "STRING"), "'O''K', 'N'")
+
+    def test_load_sql_quotes_for_the_source_platform(self):
+        vm = normalize([dict(source="O'K", target="Fine")])
+        for platform, expected in (("DATABRICKS", r"'O\'K'"), ("SNOWFLAKE", "'O''K'")):
+            source = Catalog([Table("raw.orders", platform, columns=[Column("cd", data_type="STRING")])])
+            target = Table("dw.orders", platform, columns=[Column("status", data_type="STRING")])
+            statuses = {(target.id, "status"): dict(status="mapped", source_table=source.tables[0].id,
+                                                    source_column="cd", mapping_type="lookup")}
+            sql = load_sql(target, None, statuses, source, {(target.id, "status"): vm})
+            self.assertIn(f"WHEN {expected} THEN 'Fine'", sql)
+            self.assertIn(f"NOT IN ({expected})", sql)
 
     def test_parse_rows(self):
         rows = parse_rows([{"Source Code": "A", "Maps To": "Active"}])
