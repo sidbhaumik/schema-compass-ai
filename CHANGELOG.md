@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 (2026-12-10)
 
 ### Table rules and draft SQL
 - A table's progress view has a **Table rules** box: the driving table, joins with their type and condition, filters, the key columns that identify one row, which row to keep when a key repeats, and what one row means. It suggests a start from the approved mappings, warns when a mapped field reads from a table nothing joins or a condition names an unknown alias, and keeps every saved version. The S2T Excel sheet has a new **Table rules** tab.
