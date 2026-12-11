@@ -14,6 +14,7 @@ from datetime import date
 from .catalog import Catalog, Column, Table
 from .feedback import display_table
 from .text import type_family
+from .value_maps import case_expression, source_list, summary as map_summary
 
 JOIN_TYPES = ("inner", "left", "full")
 MAX_JOINS = 20
@@ -239,8 +240,9 @@ def _source_column(source: Catalog, table_id: str, name: str) -> tuple[Table | N
     return table, (table.column(name) if table and name else None)
 
 
-def _select_lines(target: Table, statuses: dict, source: Catalog, aliases: dict[str, str], q) -> tuple[list, dict]:
-    lines, counts, exprs = [], dict(mapped=0, no_source=0, open=0, check=0), {}
+def _select_lines(target: Table, statuses: dict, source: Catalog, aliases: dict[str, str], q,
+                  value_maps: dict | None = None) -> tuple[list, dict]:
+    lines, counts, exprs, mapped_values = [], dict(mapped=0, no_source=0, open=0, check=0), {}, []
     for column in target.columns:
         row = statuses.get((target.id, column.name)) or {}
         status, kind = row.get("status", "todo"), row.get("mapping_type", "")
@@ -252,16 +254,21 @@ def _select_lines(target: Table, statuses: dict, source: Catalog, aliases: dict[
             alias = aliases.get(row["source_table"]) or (default_alias(table) if table else
                                                           default_alias(Table(display_table(row["source_table"]))))
             ref = f"{alias}.{q(col.name if col else row['source_column'])}" if row["source_column"] else null
+            value_map = (value_maps or {}).get((target.id, column.name))
             if rule and kind != "direct" and is_expression(rule):
                 expr, comment = " ".join(rule.split()), f"{kind or 'transformed'}: check the rule as written"
                 counts["check"] += 1
-            elif rule and kind != "direct":
+            elif rule and kind != "direct" and not value_map:
                 expr, comment = ref, f"TODO {kind or 'transformed'}: {rule}"
                 counts["check"] += 1
             else:
                 expr = ref
             source_type = (col.data_type if col else None) or row.get("source_datatype") or ""
-            if column.data_type and source_type and needs_cast(source_type, column.data_type):
+            if value_map:
+                mapped_values.append((column.name, expr, value_map, source_type))
+                expr = case_expression(expr, value_map, source_type, column.data_type)
+                comment = "; ".join(filter(None, (comment, f"value mapping: {map_summary(value_map)}")))
+            elif column.data_type and source_type and needs_cast(source_type, column.data_type):
                 expr = f"CAST({expr} AS {column.data_type})"
                 comment = "; ".join(filter(None, (comment, f"{source_type} to {column.data_type}")))
             if row["source_table"] not in aliases:
@@ -280,10 +287,11 @@ def _select_lines(target: Table, statuses: dict, source: Catalog, aliases: dict[
         exprs[column.name] = expr
         lines.append((f"{expr} AS {q(column.name)}", _comment(comment)))
     return [f"    {text}{',' if i < len(lines) - 1 else ''}" + (f"  -- {note}" if note else "")
-            for i, (text, note) in enumerate(lines)], dict(counts=counts, exprs=exprs)
+            for i, (text, note) in enumerate(lines)], dict(counts=counts, exprs=exprs, value_maps=mapped_values)
 
 
-def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog) -> str:
+def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog,
+             value_maps: dict | None = None) -> str:
     """A draft load query in the source platform's SQL, followed by checks to run on its result."""
     saved = bool(rules)
     rules = rules or suggested_rules(statuses, target, source)
@@ -296,7 +304,7 @@ def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog)
     aliases = {rules["driving_table"]: rules["driving_alias"]}
     for join in joins:
         aliases.setdefault(join["table"], join["alias"])
-    select, built = _select_lines(target, statuses, source, aliases, q)
+    select, built = _select_lines(target, statuses, source, aliases, q, value_maps)
     counts = built["counts"]
 
     body = [f"FROM {display_table(rules['driving_table'])} AS {rules['driving_alias']}"]
@@ -306,6 +314,7 @@ def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog)
     missing = [t for t in _used_tables(statuses, target, source) if t not in aliases]
     for table_id in missing:
         body.append(f"-- TODO: join {display_table(table_id)} (mapped fields read from it)")
+    from_part = "\n".join(line for line in body if not line.startswith("--"))
     if rules["filters"]:
         body.append(f"WHERE {rules['filters']}")
     dedup = ""
@@ -338,11 +347,22 @@ def load_sql(target: Table, rules: dict | None, statuses: dict, source: Catalog)
               _end(f"SELECT COUNT(*) AS joined_rows\n{joined}"), "",
               "-- 3. Rows the load produces.",
               f"WITH load AS (\n{load}\n)\nSELECT COUNT(*) AS load_rows FROM load;"]
+    number = 4
     if rules["key_columns"]:
         keys = ", ".join(q(k) for k in rules["key_columns"])
-        checks += ["", "-- 4. Key values that appear more than once. This should return no rows.",
+        checks += ["", f"-- {number}. Key values that appear more than once. This should return no rows.",
                    f"WITH load AS (\n{load}\n)\nSELECT {keys}, COUNT(*) AS copies FROM load\nGROUP BY {keys}\n"
                    "HAVING COUNT(*) > 1\nORDER BY copies DESC\nLIMIT 20;"]
+        number += 1
+    for name, ref, value_map, source_type in built["value_maps"]:
+        where = [f"({rules['filters']})"] if rules["filters"] else []
+        where += [f"{ref} IS NOT NULL", f"{ref} NOT IN ({source_list(value_map, source_type)})"]
+        checks += ["", f"-- {number}. Source values for {name} that its value mapping doesn't list. This should return "
+                       "no rows" + (", or only values meant to fall to the default." if value_map["default_kind"] != "null"
+                                     else "."),
+                   _end(f"SELECT {ref} AS source_value, COUNT(*) AS row_count\n{from_part}\nWHERE "
+                        + "\n  AND ".join(where) + f"\nGROUP BY {ref}\nORDER BY row_count DESC\nLIMIT 50")]
+        number += 1
     target_lang = "Databricks" if target.platform == "DATABRICKS" else "Snowflake"
     checks += ["", f"-- After the load, in {target_lang}: this should match load_rows.",
                f"SELECT COUNT(*) AS target_rows FROM {target.name};"]

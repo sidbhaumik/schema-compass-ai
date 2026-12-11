@@ -19,7 +19,10 @@ from .excel import workbook
 from .export import COLUMNS as SHEET_COLUMNS, bulk_requests, result_row, to_csv
 from .feedback import MAX_ASSIGNEE, MAX_COMMENT, MAX_EXTRA_SOURCES, S2T_COLUMNS, display_table
 from .profiles import profile_key, profile_sql
-from .signoff import FIELD_COLUMNS, MAX_NOTE, compare, describe, field_rows, info_rows, snapshot
+from .signoff import (FIELD_COLUMNS, MAX_NOTE, VALUE_COLUMNS, compare, describe, field_rows, info_rows, snapshot,
+                      value_rows)
+from .value_maps import MAX_ENTRIES, normalize as normalize_values, parse_rows as value_rows_from, \
+    summary as map_summary
 from .table_rules import (JOIN_TYPES, MAX_JOINS, for_display, join_text, load_sql, normalize_rules,
                           rule_warnings, suggested_rules)
 from .security import AuthConfig, Principal, RateLimiter, SecurityMiddleware, require, role_for
@@ -111,6 +114,24 @@ class TableRulesRequest(BaseModel):
     grain: str = Field(default="", max_length=300)
     notes: str = Field(default="", max_length=2000)
     author: str = Field(default="", max_length=120)
+
+
+class ValueEntry(BaseModel):
+    source: str = Field(default="", max_length=200)
+    target: str = Field(default="", max_length=200)
+
+
+class ValueMapRequest(BaseModel):
+    target_table: str = Field(max_length=500)
+    target_column: str = Field(min_length=1, max_length=300)
+    entries: list[ValueEntry] = Field(default_factory=list, max_length=MAX_ENTRIES)
+    default_kind: str = Field(default="null", max_length=10)
+    default_value: str = Field(default="", max_length=200)
+    author: str = Field(default="", max_length=120)
+
+
+# No source_table column: an S2T workbook reloaded as a reference reads every tab, and these aren't mappings.
+VALUE_MAP_COLUMNS = ["target_table", "target_column", "reads_from", "source_value", "target_value", "other_values"]
 
 
 class SignOffRequest(BaseModel):
@@ -265,7 +286,8 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
     def recorded_for(e, target, field) -> dict | None:
         recorded = e.feedback.field_statuses().get((target.id, field.name if field else ""))
         if recorded:
-            recorded = dict(recorded, problems=decision_problems(e, recorded))
+            recorded = dict(recorded, problems=decision_problems(e, recorded),
+                            value_map=map_summary(e.feedback.value_maps().get((target.id, recorded["target_column"]))))
         return recorded
 
     def decision_problems(e, row: dict) -> list[str]:
@@ -368,7 +390,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
     def current_snapshot(e, target, statuses=None, rules=None) -> dict:
         statuses = statuses if statuses is not None else e.feedback.field_statuses()
         rules = rules if rules is not None else e.feedback.table_rules()
-        return snapshot(target, statuses, (rules.get(target.id) or {}).get("rules"))
+        return snapshot(target, statuses, (rules.get(target.id) or {}).get("rules"), e.feedback.value_maps())
 
     def signoff_state(e, target, latest=None, current=None) -> dict:
         """The latest signed-off version of a table, and whether the mapping still matches it."""
@@ -396,6 +418,47 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
     def signoff_view(e, target, role: str) -> dict:
         return dict(table=target.to_dict(), versions=e.feedback.signoffs(target.id), state=signoff_state(e, target),
                     readiness=readiness(e, target), can_sign=role == "owner")
+
+    def value_map_view(e, p, target, field) -> dict:
+        """A field's value mapping, the source column it reads, and example source values not yet listed."""
+        row = e.feedback.field_statuses().get((target.id, field.name)) or {}
+        current = e.feedback.value_maps().get((target.id, field.name))
+        source, suggested = None, []
+        if row.get("status") == "mapped" and row.get("source_table"):
+            try:
+                table = e.source.find_table(row["source_table"])
+                col = table.column(row["source_column"])
+            except ValueError:
+                table = col = None
+            if col is not None:
+                source = dict(table=table.name, column=col.name, data_type=col.data_type or "")
+                listed = {x["source"] for x in (current or {}).get("entries", [])}
+                profile = p.profiles("source").get(profile_key(table, col.name)) or {}
+                suggested = [v for v in profile.get("samples", []) if v not in listed]
+        return dict(field=dict(table=target.name, table_id=target.id, column=field.name, data_type=field.data_type or ""),
+                    status=row.get("status", "todo"), mapping_type=row.get("mapping_type", ""), source=source,
+                    value_map=current, summary=map_summary(current), suggested=suggested)
+
+    def save_values(e, p, user, target, field, body: dict, author: str):
+        try:
+            value_map = normalize_values(body.get("entries") or [], body.get("default_kind", "null"),
+                                         body.get("default_value", ""))
+            e.feedback.save_value_map(target_table=target.id, target_column=field.name, value_map=value_map,
+                                      author=author)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        p.audit(author, "value_map_saved", target=f"{target.id}.{field.name}", values=len(value_map["entries"]))
+        return value_map_view(e, p, target, field)
+
+    def value_map_rows(e) -> list[dict]:
+        statuses, rows = e.feedback.field_statuses(), []
+        for (tt, tc), vm in sorted(e.feedback.value_maps().items()):
+            row = statuses.get((tt, tc)) or {}
+            other = map_summary(vm).split(", ", 1)[1]
+            rows += [dict(target_table=display_table(tt), target_column=tc,
+                          reads_from=f"{display_table(row['source_table'])}.{row['source_column']}"
+                          if row.get("source_table") else "", source_value=x["source"], target_value=x["target"], other_values=other) for x in vm["entries"]]
+        return rows
 
     def need_ai(rerank: bool, user: Principal | None = None, role: str | None = None):
         if not rerank:
@@ -823,6 +886,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         if table.strip():
             target, _ = resolve(e, table, None)
             owners, talk, profiles = e.feedback.assignments(), e.feedback.comment_summary(), p.profiles("target")
+            maps = e.feedback.value_maps()
             columns = []
             for c in target.columns:
                 r = statuses.get((target.id, c.name)) or {}
@@ -837,7 +901,8 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                     problems=decision_problems(e, r) if r else [],
                                     assignee=(owners.get((target.id, c.name)) or {}).get("assignee", ""),
                                     comments=(talk.get((target.id, c.name)) or {}).get("total", 0),
-                                    profile=profiles.get(profile_key(target, c.name))))
+                                    profile=profiles.get(profile_key(target, c.name)),
+                                    value_map=map_summary(maps.get((target.id, c.name)))))
             table_status = statuses.get((target.id, ""))
             return dict(table=target.to_dict(), table_status=table_status, columns=columns)
         tables, signed, rules = [], e.feedback.latest_signoffs(), e.feedback.table_rules()
@@ -883,7 +948,8 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         target, _ = resolve(e, table, None)
         saved = e.feedback.table_rules().get(target.id)
         try:
-            sql = load_sql(target, saved["rules"] if saved else None, e.feedback.field_statuses(), e.source)
+            sql = load_sql(target, saved["rules"] if saved else None, e.feedback.field_statuses(), e.source,
+                           e.feedback.value_maps())
         except ValueError as error:
             raise HTTPException(409, str(error))
         headers = {}
@@ -891,6 +957,56 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             name = re.sub(r"[^A-Za-z0-9_.-]", "_", target.short_name)
             headers["Content-Disposition"] = f'attachment; filename="load_{name}.sql"'
         return PlainTextResponse(sql, headers=headers)
+
+    def value_field(e, table: str, column: str):
+        target, field = target_ref(e, table, column)
+        if field is None:
+            raise HTTPException(400, "Choose a target column.")
+        return target, field
+
+    @app.get("/api/projects/{pid}/value-map")
+    def get_value_map(pid: str, table: str, column: str, request: Request):
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        return value_map_view(e, p, *value_field(e, table, column))
+
+    @app.put("/api/projects/{pid}/value-map")
+    def put_value_map(pid: str, body: ValueMapRequest, request: Request):
+        """Save how a field's source values become target values. An empty list clears it."""
+        user, p, _ = access(request, pid, "reviewer")
+        limit(user, "write")
+        e = engine(p)
+        target, field = value_field(e, body.target_table, body.target_column)
+        data = body.model_dump()
+        return save_values(e, p, user, target, field, data, actor(user, body.author))
+
+    @app.post("/api/projects/{pid}/value-map/import")
+    async def import_value_map(pid: str, request: Request, table: str = Form(...), column: str = Form(...),
+                               author: str = Form(""), default_kind: str = Form("null"), default_value: str = Form(""),
+                               file: UploadFile = File(...)):
+        """Replace a field's value mapping with the source_value and target_value columns of a CSV or Excel file."""
+        user, p, _ = access(request, pid, "reviewer")
+        limit(user, "upload")
+        e = engine(p)
+        target, field = value_field(e, table, column)
+        data = await read_upload(file)
+        try:
+            entries = value_rows_from(read_table_file(file.filename or "", data, sheet_with="source_value"))
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        return save_values(e, p, user, target, field, dict(entries=entries, default_kind=default_kind,
+                                                           default_value=default_value), actor(user, author))
+
+    @app.get("/api/projects/{pid}/value-map.csv")
+    def value_map_csv(pid: str, table: str, column: str, request: Request):
+        _, p, _ = access(request, pid)
+        e = engine(p)
+        target, field = value_field(e, table, column)
+        current = e.feedback.value_maps().get((target.id, field.name)) or dict(entries=[])
+        rows = [dict(source_value=x["source"], target_value=x["target"]) for x in current["entries"]]
+        name = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{target.short_name}_{field.name}")
+        return Response(to_csv(rows, ["source_value", "target_value"]), media_type="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="values_{name}.csv"'})
 
     @app.get("/api/projects/{pid}/signoffs")
     def get_signoffs(pid: str, table: str, request: Request):
@@ -951,8 +1067,11 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         saved = e.feedback.signoff(target.id, version)
         if saved is None:
             raise HTTPException(404, f"{target.name} has no version {version}.")
-        data = workbook([("Sign-off", ["item", "value"], info_rows(saved)),
-                         (target.name, FIELD_COLUMNS, field_rows(saved["snapshot"]))])
+        sheets = [("Sign-off", ["item", "value"], info_rows(saved)),
+                  (target.name, FIELD_COLUMNS, field_rows(saved["snapshot"]))]
+        if value_rows(saved["snapshot"]):
+            sheets.append(("Value mappings", VALUE_COLUMNS, value_rows(saved["snapshot"])))
+        data = workbook(sheets)
         name = re.sub(r"[^A-Za-z0-9_.-]", "_", target.short_name)
         return Response(data, media_type=XLSX,
                         headers={"Content-Disposition": f'attachment; filename="s2t_{name}_v{version}.xlsx"'})
@@ -1175,6 +1294,9 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                       grain=r["grain"], notes=r["notes"], saved_by=saved[t.id]["author"],
                                       saved_at=saved[t.id]["created_at"]))
             sheets.append(("Table rules", RULE_COLUMNS, rule_rows))
+        values = value_map_rows(e)
+        if values:
+            sheets.append(("Value mappings", VALUE_MAP_COLUMNS, values))
         for table in dict.fromkeys(r["target_table"] for r in rows):
             sheets.append((table, S2T_COLUMNS, [r for r in rows if r["target_table"] == table]))
         return Response(workbook(sheets), media_type=XLSX,

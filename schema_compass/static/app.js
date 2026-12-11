@@ -166,6 +166,7 @@ function recordedLine(rec) {
   const extra = rec.extra_sources ? ` + ${rec.extra_sources.split("|").join(", ")}` : "";
   return `<div class="recorded">${statusPill(rec.status)} <b>Decision on record:</b> ${rec.status === "mapped" ? `from <span class="mono">${esc(src + extra)}</span>` : rec.status === "no_source" ? "no source in the source system" : `needs research${src ? ` (<span class="mono">${esc(src)}</span>)` : ""}`}${rec.mapping_type ? ` · ${esc(rec.mapping_type.replace("_", " "))}` : ""} · ${esc(rec.reviewer)}, ${esc(rec.created_at.slice(0, 10))}
     ${rec.transformation ? `<div class="small">Load rule: <code>${esc(rec.transformation)}</code></div>` : ""}${rec.note ? `<div class="small muted">${esc(rec.note)}</div>` : ""}
+    ${rec.status === "mapped" && (rec.value_map || can("reviewer")) ? `<div class="small" style="margin-top:4px">Value mapping: <span data-values-summary>${esc(rec.value_map || "none")}</span> <button type="button" class="linkish" data-values-t="${esc(rec.target_table)}" data-values-c="${esc(rec.target_column)}">${rec.value_map ? "View or edit" : "Add codes to translate"}</button></div>` : ""}
     ${rec.problems?.length ? `<div class="warnbox"><b>Recheck this decision.</b> The metadata changed since it was recorded:<ul class="problems">${rec.problems.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}</div>`;
 }
 const problemList = ps => ps?.length ? `<ul class="problems small">${ps.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
@@ -250,6 +251,7 @@ $("#findOut").addEventListener("submit", e => {
   saveDiscussion("/comments", { body: $("#commentBody").value, author }, "Comment added.");
 });
 $("#findOut").addEventListener("click", e => {
+  const vb = e.target.closest("[data-values-t]"); if (vb) { openValues(vb.dataset.valuesT, vb.dataset.valuesC); return; }
   if (e.target.closest("[data-assign-open]")) { $("#assignForm").classList.toggle("hide"); $("#assignTo").focus(); }
   else if (e.target.closest("[data-assign-me]")) assign(me());
   else if (e.target.closest("[data-unassign]")) assign("");
@@ -452,9 +454,9 @@ async function showTableProgress(name) {
     <div class="scroll"><table class="grid"><thead><tr><th>Target column</th><th>Status</th><th>Source</th><th>How</th><th>Load rule</th><th>By</th><th></th></tr></thead><tbody>${r.columns.map(c => `<tr>
       <td class="mono"><b>${esc(c.column)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div><div class="plain">${profileLine(c.profile)}</div></td>
       <td>${statusPill(c.status)}${problemList(c.problems)}${c.assignee ? `<div class="small muted">Assigned to ${esc(c.assignee)}</div>` : ""}${c.comments ? `<div class="small muted">${plural(c.comments, "comment")}</div>` : ""}</td><td class="mono">${esc(c.source || "—")}${c.extra_sources.length ? `<div class="muted small">+ ${esc(c.extra_sources.join(", "))}</div>` : ""}</td>
-      <td class="small">${esc((c.mapping_type || "").replace("_", " "))}</td><td class="small" style="max-width:280px"><code>${esc(c.transformation)}</code>${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}</td>
+      <td class="small">${esc((c.mapping_type || "").replace("_", " "))}${c.value_map ? `<div class="muted">Values: ${esc(c.value_map)}</div>` : ""}</td><td class="small" style="max-width:280px"><code>${esc(c.transformation)}</code>${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}</td>
       <td class="small muted">${esc(c.reviewer)}${c.decided_at ? `<br>${esc(c.decided_at.slice(0, 10))}` : ""}</td>
-      <td><button class="sm" data-open-t="${esc(r.table.name)}" data-open-c="${esc(c.column)}">Open</button></td></tr>`).join("")}</tbody></table></div></div>`;
+      <td style="white-space:nowrap"><button class="sm" data-open-t="${esc(r.table.name)}" data-open-c="${esc(c.column)}">Open</button>${c.status === "mapped" && (c.value_map || reviewer) ? ` <button class="sm" data-values-t="${esc(r.table.id)}" data-values-c="${esc(c.column)}">Values</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 $("#progressOut").addEventListener("click", e => { const b = e.target.closest("[data-progress]"); if (b) { showTableProgress(b.dataset.progress).then(() => $("#tableProgress").scrollIntoView({ behavior: "smooth" })); } });
 $("#tableProgress").addEventListener("submit", async e => {
@@ -471,12 +473,93 @@ $("#tableProgress").addEventListener("click", e => {
   if (e.target.closest("[data-close-progress]")) { S.progressTable = null; $("#tableProgress").innerHTML = ""; return; }
   if (e.target.closest("[data-queue-table]")) { const r = S.progressDetail; startQueue(r.table.name, queueFields(r.columns, r.table.name)); return; }
   if (e.target.closest("[data-edit-rules]")) { openRules(); return; }
+  const vb = e.target.closest("[data-values-t]"); if (vb) { openValues(vb.dataset.valuesT, vb.dataset.valuesC); return; }
   if (e.target.closest("[data-queue-changed]")) { const s = S.signoff; startQueue(`${tableName(s.table.id)}: changed since version ${s.state.version}`, s.state.changed_fields.map(column => ({ table: s.table.name, column }))); return; }
   const cmp = e.target.closest("[data-compare]"); if (cmp) { showComparison(+cmp.dataset.compare); return; }
   if (e.target.closest("[data-load-sql]")) { showLoadSql(); return; }
   const m = e.target.closest("[data-map-table]"); if (m) { $("#mapTable").value = m.dataset.mapTable; location.hash = "#bulk"; $("#mapBtn").click(); return; }
   openField(e);
 });
+/* ---------------- value mappings ---------------- */
+function addValueRow(entry = {}) {
+  const ro = can("reviewer") ? "" : " readonly";
+  $("#valuesRows").insertAdjacentHTML("beforeend", `<div class="vrow"><input data-v="source" class="mono" maxlength="200" aria-label="Source value" value="${esc(entry.source || "")}"${ro}><input data-v="target" maxlength="200" aria-label="Target value" value="${esc(entry.target || "")}"${ro}>${ro ? "<span></span>" : `<button type="button" class="sm ghost" data-v-remove>Remove</button>`}</div>`);
+}
+const valueEntries = () => [...$("#valuesRows").children].map(row => ({ source: row.querySelector('[data-v="source"]').value.trim(), target: row.querySelector('[data-v="target"]').value.trim() })).filter(x => x.source || x.target);
+function renderValues(v) {
+  S.values = v;
+  const vm = v.value_map, reviewer = can("reviewer"), f = v.field;
+  $("#valuesFor").textContent = `${tableName(f.table_id)}.${f.column}`;
+  $("#valuesAbout").textContent = (v.source ? `Translates ${v.source.table.split(".").pop()}.${v.source.column}${v.source.data_type ? ` (${v.source.data_type})` : ""} into ${f.column}${f.data_type ? ` (${f.data_type})` : ""}.` : `${f.column} isn't mapped to a source yet; Draft SQL uses this mapping once it is.`)
+    + ` Draft SQL writes it as a CASE expression and adds a check for source values the list doesn't cover.${vm ? ` Saved by ${vm.author}, ${vm.created_at.slice(0, 10)}${vm.versions > 1 ? `, version ${vm.versions}` : ""}.` : ""}`;
+  $("#valuesRows").innerHTML = ""; (vm?.entries || []).forEach(addValueRow); if (!vm && reviewer) addValueRow();
+  $("#valuesDefault").value = vm?.default_kind || "null"; $("#valuesDefaultValue").value = vm?.default_value || "";
+  $("#valuesDefaultValue").classList.toggle("hide", $("#valuesDefault").value !== "value");
+  $("#valuesDefault").disabled = $("#valuesDefaultValue").readOnly = !reviewer;
+  $("#valuesSuggest").classList.toggle("hide", !reviewer || !v.suggested.length);
+  $("#valuesSuggest").textContent = `Add ${plural(v.suggested.length, "example")} from the profile`;
+  $("#valuesCsv").href = P(`/value-map.csv?table=${encodeURIComponent(f.table_id)}&column=${encodeURIComponent(f.column)}`);
+  $("#valuesCsv").classList.toggle("hide", !vm);
+  for (const id of ["#valuesAdd", "#valuesUpload", "#valuesSave", "#valuesTip"]) $(id).classList.toggle("hide", !reviewer);
+  $("#valuesClear").classList.toggle("hide", !reviewer || !vm);
+  $("#valuesWhoWrap").classList.toggle("hide", !reviewer || !!S.config.user); $("#valuesWho").value = me();
+  $("#valuesMsg").textContent = "";
+}
+async function openValues(table, column) {
+  try {
+    renderValues(await api(P(`/value-map?table=${encodeURIComponent(table)}&column=${encodeURIComponent(column)}`)));
+    $("#valuesDlg").showModal();
+  } catch (err) { toast(err.message); }
+}
+function valuesSaved(v, message) {
+  renderValues(v); toast(message);
+  const summary = document.querySelector("#findOut [data-values-summary]");
+  if (summary && S.result?.target?.column?.name === v.field.column) { summary.textContent = v.summary || "none"; }
+  if (S.progressTable) showTableProgress(S.progressTable);
+}
+async function saveValues(entries) {
+  const author = S.config.user || $("#valuesWho").value.trim();
+  if (!S.config.user && author) store.set("reviewer", author);
+  const f = S.values.field;
+  try {
+    const v = await api(P("/value-map"), { method: "PUT", body: JSON.stringify({ target_table: f.table_id, target_column: f.column, entries,
+      default_kind: $("#valuesDefault").value, default_value: $("#valuesDefaultValue").value.trim(), author }) });
+    valuesSaved(v, entries.length ? `Saved ${plural(entries.length, "value")}.` : "Value mapping removed.");
+    if (entries.length) $("#valuesDlg").close();
+  } catch (err) { $("#valuesMsg").textContent = err.message; }
+}
+$("#valuesAdd").addEventListener("click", () => { addValueRow(); $("#valuesRows").lastElementChild.querySelector("input").focus(); });
+$("#valuesSuggest").addEventListener("click", () => {
+  const empty = [...$("#valuesRows").children].filter(r => ![...r.querySelectorAll("input")].some(i => i.value.trim()));
+  empty.forEach(r => r.remove());
+  S.values.suggested.forEach(source => addValueRow({ source })); $("#valuesSuggest").classList.add("hide");
+});
+$("#valuesRows").addEventListener("click", e => { const b = e.target.closest("[data-v-remove]"); if (b) b.closest(".vrow").remove(); });
+$("#valuesRows").addEventListener("paste", e => {
+  const text = e.clipboardData?.getData("text") || "";
+  if (!/[\t\n]/.test(text.trim())) return;
+  e.preventDefault();
+  const rows = text.replace(/\r/g, "").split("\n").map(line => line.split("\t")).filter(cells => cells.some(c => c.trim()));
+  let row = e.target.closest(".vrow");
+  rows.forEach((cells, i) => {
+    if (i > 0 || !row) { addValueRow(); row = $("#valuesRows").lastElementChild; }
+    row.querySelector('[data-v="source"]').value = (cells[0] || "").trim();
+    if (cells.length > 1) row.querySelector('[data-v="target"]').value = cells[1].trim();
+  });
+  toast(`Pasted ${plural(rows.length, "row")}.`);
+});
+$("#valuesDefault").addEventListener("change", () => { $("#valuesDefaultValue").classList.toggle("hide", $("#valuesDefault").value !== "value"); if ($("#valuesDefault").value === "value") $("#valuesDefaultValue").focus(); });
+$("#valuesForm").addEventListener("submit", e => { if (e.submitter?.value === "cancel") return; e.preventDefault(); saveValues(valueEntries()); });
+$("#valuesClear").addEventListener("click", () => saveValues([]));
+$("#valuesFile").addEventListener("change", async () => {
+  const file = $("#valuesFile").files[0]; $("#valuesFile").value = ""; if (!file) return;
+  const f = S.values.field, body = new FormData();
+  body.append("table", f.table_id); body.append("column", f.column); body.append("author", S.config.user || $("#valuesWho").value.trim());
+  body.append("default_kind", $("#valuesDefault").value); body.append("default_value", $("#valuesDefaultValue").value.trim()); body.append("file", file);
+  try { const v = await api(P("/value-map/import"), { method: "POST", body }); valuesSaved(v, `Imported ${plural(v.value_map?.entries.length || 0, "value")}.`); }
+  catch (err) { $("#valuesMsg").textContent = err.message; }
+});
+
 /* ---------------- sign-off ---------------- */
 function signoffPill(s) {
   if (!s?.version) return `<span class="muted small">—</span>`;
