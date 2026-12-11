@@ -238,7 +238,7 @@ When you approve, you can also record:
 
 Approvals pin a mapping near the top of later searches; rejections push it down.
 
-**Discussion.** Below the card, each field has a discussion: comments anyone on the project can read, and an assignee. Use it to ask the person who knows the source system ("is this the free-text reason or the code?") and assign the field to them. Their open fields appear under **Decisions → Assigned fields**, where **Mine** shows what's waiting for you and **Review these one by one** opens them in the review queue. Comments are kept with the field, not with a decision, so they survive decisions changing.
+**Discussion.** Below the card, each field has a discussion: comments anyone on the project can read, and an assignee. Use it to ask the person who knows the source system ("is this the free-text reason or the code?") and assign the field to them. Their open fields appear under **Decisions → Assigned fields**, where **Mine** shows what's waiting for you and **Review these one by one** opens them in the review queue. With [notifications](docs/configuration.md#notifications) on, the assignee gets an email, and the team's Slack or Teams channel hears about assignments, comments and sign-offs, with a link straight to the field. Comments are kept with the field, not with a decision, so they survive decisions changing.
 
 **Review queue.** To work through a table's open fields one after another, select **Review open fields one by one** on the table's progress view (or in the bulk mapping table). Each field opens on **Find a source**; after you approve, mark no source or needs research, the next field opens. A rejection shows the next-best source for the same field. **Skip** and **Previous** move through the queue.
 

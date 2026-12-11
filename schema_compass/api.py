@@ -26,6 +26,7 @@ from .quality import MAX_ALLOWED, normalize as normalize_quality, suggestions as
 from .value_maps import MAX_ENTRIES, normalize as normalize_values, parse_rows as value_rows_from, \
     summary as map_summary
 from .dbt import export as dbt_export
+from .notify import EVENTS, Event, Notifier, check_webhook, field_link, public_base, settings_view
 from .table_rules import (JOIN_TYPES, MAX_JOINS, for_display, join_text, load_sql, normalize_rules,
                           rule_warnings, suggested_rules)
 from .security import AuthConfig, Principal, RateLimiter, SecurityMiddleware, require, role_for
@@ -83,6 +84,12 @@ class FeedbackRequest(BaseModel):
     mapping_type: str = Field(default="", max_length=40)
     transformation: str = Field(default="", max_length=4000)
     extra_sources: list[str] = Field(default_factory=list, max_length=MAX_EXTRA_SOURCES)
+
+
+class NotifyRequest(BaseModel):
+    webhook: str | None = Field(default=None, max_length=600)  # None keeps the saved URL, "" removes it
+    events: list[str] = Field(default_factory=lambda: list(EVENTS), max_length=10)
+    email: bool = True
 
 
 class CommentRequest(BaseModel):
@@ -198,10 +205,12 @@ async def read_upload(file: UploadFile) -> bytes:
 
 
 def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_dir: Path = SAMPLES,
-               auth: AuthConfig | None = None, limiter: RateLimiter | None = None) -> FastAPI:
+               auth: AuthConfig | None = None, limiter: RateLimiter | None = None,
+               notifier: Notifier | None = None) -> FastAPI:
     app = FastAPI(title="Schema Compass", version=__version__)
     auth = auth or AuthConfig.from_env()
     limiter = limiter or RateLimiter()
+    notifier = notifier or Notifier.from_env()
     app.add_middleware(SecurityMiddleware)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -224,6 +233,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
 
     def summary(p: Project, user: Principal) -> dict:
         info = p.summary()
+        info.pop("notify", None)  # the webhook URL lets anyone post to the channel
         info["my_role"] = role_for(user, p.meta)
         if info["my_role"] != "owner":
             info.pop("members", None)
@@ -366,6 +376,18 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         if not name:
             raise HTTPException(400, "Enter your name.")
         return name
+
+    def notify(p: Project, request: Request, kind: str, title: str, *, body: str = "", table: str | None = None,
+               column: str | None = None, view: str = "find", recipients: list[str] | None = None) -> None:
+        """Tell the project's channel and the people involved. Never raises: delivery happens in the background."""
+        settings = p.meta.get("notify") or {}
+        if not settings.get("webhook") and not (notifier.email_available and recipients):
+            return
+        base = public_base(request)
+        link = field_link(base, p.id, table, column) if table else (
+            f"{base}/#{view}?project={p.id}" if base else None)
+        event = Event(kind, p.meta.get("name") or p.id, title, body, link, recipients or [])
+        notifier.send(settings, event, lambda action, **details: p.audit("schema-compass", action, **details))
 
     def discussion_for(e, target, field) -> dict:
         key = (target.id, field.name if field else "")
@@ -656,6 +678,50 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         p.audit(user.email, "visibility_changed", visibility=body.visibility)
         return summary(p, user)
 
+    def notify_view(p: Project) -> dict:
+        recent = [a for a in p.audit_log(500) if a["action"] in ("notification_sent", "notification_failed")][-5:]
+        return dict(settings_view(p.meta), email_available=notifier.email_available,
+                    event_names=EVENTS, recent=recent[::-1])
+
+    @app.get("/api/projects/{pid}/notifications")
+    def get_notifications(pid: str, request: Request):
+        """Where this project's notifications go. Owners only: the webhook lets anyone post to the channel."""
+        _, p, _ = access(request, pid, "owner")
+        return notify_view(p)
+
+    @app.put("/api/projects/{pid}/notifications")
+    def put_notifications(pid: str, body: NotifyRequest, request: Request):
+        user, p, _ = access(request, pid, "owner")
+        limit(user, "write")
+        unknown = [e for e in body.events if e not in EVENTS]
+        if unknown:
+            raise HTTPException(400, f"Unknown event: {', '.join(unknown)}.")
+        saved = dict(p.meta.get("notify") or {})
+        if body.webhook is not None:
+            try:
+                saved["webhook"] = check_webhook(body.webhook, notifier.hosts) if body.webhook.strip() else ""
+            except ValueError as error:
+                raise HTTPException(400, str(error))
+        saved.update(events=[e for e in EVENTS if e in body.events], email=body.email)
+        p.meta["notify"] = saved
+        p.save_meta()
+        p.audit(user.email, "notifications_changed", webhook=settings_view(p.meta)["webhook_host"] or "(none)",
+                events=",".join(saved["events"]), email=body.email)
+        return notify_view(p)
+
+    @app.post("/api/projects/{pid}/notifications/test")
+    def test_notification(pid: str, request: Request):
+        user, p, _ = access(request, pid, "owner")
+        limit(user, "write")
+        base = public_base(request)
+        try:
+            notifier.test(p.meta.get("notify") or {}, p.meta.get("name") or p.id,
+                          f"{base}/#find?project={p.id}" if base else None)
+        except (ValueError, RuntimeError) as error:
+            raise HTTPException(400, f"The test message wasn't delivered: {error}.")
+        p.audit(user.email, "notification_test_sent")
+        return dict(ok=True)
+
     @app.get("/api/projects/{pid}/audit")
     def audit_log(pid: str, request: Request, limit_rows: int = 500):
         _, p, _ = access(request, pid, "owner")
@@ -679,6 +745,10 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             report = dict(report, stale_decisions=len(stale_decisions(p.engine(embedder=embedder, reranker=reranker))))
         except ValueError:  # the other side isn't uploaded yet
             pass
+        if report.get("stale_decisions"):
+            n = report["stale_decisions"]
+            notify(p, request, "recheck", f"{user.email if not user.is_local else 'Someone'} uploaded new {side} "
+                   f"metadata: {n} decision{'s' if n != 1 else ''} to recheck", view="reviews")
         return report
 
     @app.get("/api/projects/{pid}/stale")
@@ -790,7 +860,14 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         except ValueError as error:
             raise HTTPException(400, str(error))
         p.audit(author, "comment_added", target=f"{target.id}.{field.name if field else ''}".rstrip("."))
-        return discussion_for(e, target, field)
+        view = discussion_for(e, target, field)
+        where = f"{target.name}.{field.name}" if field else target.name
+        people = [view["assignee"]["assignee"]] if view["assignee"] else []
+        people += [c["author"] for c in view["comments"]]
+        notify(p, request, "comment", f"{author} commented on {where}", body=body.body.strip(), table=target.name,
+               column=field.name if field else None,
+               recipients=[r for r in people if r.casefold() != author.casefold()])
+        return view
 
     @app.post("/api/projects/{pid}/assign")
     def assign(pid: str, body: AssignRequest, request: Request):
@@ -809,6 +886,11 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             raise HTTPException(400, str(error))
         p.audit(by, "field_assigned", target=f"{target.id}.{field.name if field else ''}".rstrip("."),
                 assignee=assignee or "(nobody)")
+        if assignee:
+            where = f"{target.name}.{field.name}" if field else target.name
+            notify(p, request, "assigned", f"{by} assigned {where} to {assignee}", table=target.name,
+                   column=field.name if field else None,
+                   recipients=[assignee] if assignee.casefold() != by.casefold() else [])
         return discussion_for(e, target, field)
 
     @app.get("/api/projects/{pid}/assigned")
@@ -1141,6 +1223,8 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         except ValueError as error:
             raise HTTPException(400, str(error))
         p.audit(by, "table_signed_off", target=target.id, version=saved["version"])
+        notify(p, request, "signoff", f"{by} signed off {target.name} as version {saved['version']}",
+               body=(body.note or "").strip(), view="reviews")
         return signoff_view(e, target, role)
 
     @app.get("/api/projects/{pid}/signoffs/compare")

@@ -119,3 +119,4 @@ kbd{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;bord
 ul.qsuggest{margin:6px 0 0;padding-left:18px}ul.qsuggest li{margin:3px 0}
 #qualityForm label{margin-top:10px}#qualityForm .toggle{margin:4px 0 2px}
 .qrange{align-items:flex-end;flex-wrap:wrap}.qrange>div{flex:1 1 140px;min-width:0}
+fieldset.checks{border:0;padding:0;margin:10px 0 0;display:flex;flex-direction:column;gap:6px}fieldset.checks legend{padding:0;margin-bottom:4px}

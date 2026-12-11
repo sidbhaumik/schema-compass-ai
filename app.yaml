@@ -18,3 +18,13 @@ env:
 # Optional AI review: add a secret resource to the app (key "anthropic-api-key"), then uncomment:
 #  - name: ANTHROPIC_API_KEY
 #    valueFrom: anthropic-api-key
+
+# Optional email notifications: add a secret resource (key "smtp-password"), then uncomment and fill in:
+#  - name: SCHEMA_COMPASS_SMTP_HOST
+#    value: smtp.example.com
+#  - name: SCHEMA_COMPASS_SMTP_FROM
+#    value: schema-compass@example.com
+#  - name: SCHEMA_COMPASS_SMTP_USER
+#    value: schema-compass@example.com
+#  - name: SCHEMA_COMPASS_SMTP_PASSWORD
+#    valueFrom: smtp-password

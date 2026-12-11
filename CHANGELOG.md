@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Notifications
+- **Team channel:** project owners can connect a Slack or Microsoft Teams webhook under **Project setup → Notifications**. The channel hears when a field is assigned, someone comments, a table is signed off, or a metadata upload leaves decisions to recheck, with a link that opens the field. Owners choose which events to send and can send a test message.
+- **Email:** with SMTP set up on the server (`SCHEMA_COMPASS_SMTP_HOST`, `SCHEMA_COMPASS_SMTP_FROM` and friends), people get an email when a field is assigned to them, or when someone comments on a field they're assigned to or have commented on. Owners can turn it off per project.
+- Messages go out in the background and never slow down or break the app. Every delivery and failure is recorded in the project's activity, and the settings show the last five.
+- The webhook URL is shown only to owners, and only as its host and last four characters. Webhooks must use `https` to Slack or Teams hosts unless an admin allows more with `SCHEMA_COMPASS_WEBHOOK_HOSTS`.
+- Links like `#find?project=…&table=…&column=…` open that project and field directly.
+
 ## 1.11.0 (2026-12-11)
 
 ### dbt export

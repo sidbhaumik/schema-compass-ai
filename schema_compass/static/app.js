@@ -38,7 +38,24 @@ function route() {
   if (view === "setup") renderSetup();
   if (view === "sources") loadSources();
 }
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", async () => { if (!(await followLink())) route(); });
+
+/* Links in notifications: #find?project=…&table=…&column=… opens that field, #reviews?project=… a view. */
+async function followLink() {
+  const [view, query] = (location.hash || "").slice(1).split("?");
+  const link = new URLSearchParams(query || ""), pid = link.get("project");
+  if (!pid) return false;
+  history.replaceState(null, "", `#${view || "find"}`);
+  if (pid !== S.pid) {
+    if (!(S.projects || []).some(p => p.id === pid)) { toast("That link is for a project you can't open."); route(); return true; }
+    S.pid = pid; $("#projectSel").value = pid; await loadProject();
+  } else route();
+  if (link.get("table") && S.project?.ready) {
+    $("#tTable").value = link.get("table"); $("#tColumn").value = link.get("column") || "";
+    $("#findForm").requestSubmit();
+  }
+  return true;
+}
 
 /* ---------------- projects ---------------- */
 async function loadProjects(selectId) {
@@ -945,6 +962,46 @@ function renderSetup() {
     dropzone(document.querySelector(".drop[data-side=docs]"), uploadDoc);
   }
   renderSharing();
+  renderNotify();
+}
+
+/* ---------------- notifications ---------------- */
+async function renderNotify() {
+  const card = $("#notifyCard");
+  if (!S.project || !can("owner")) { card.classList.add("hide"); return; }
+  let n;
+  try { n = await api(P("/notifications")); } catch { card.classList.add("hide"); return; }
+  card.classList.remove("hide");
+  const when = a => esc(a.at.slice(0, 16).replace("T", " "));
+  card.innerHTML = `<h2>Notifications</h2>
+    <p class="muted small" style="margin-top:0">Tell your team when fields are assigned, commented on or signed off, so nobody has to check the app to find their work.</p>
+    <label for="notifyUrl">Slack or Microsoft Teams channel webhook</label>
+    ${n.webhook_set ? `<p class="small" style="margin:2px 0 6px">Posting to <b>${esc(n.webhook_host)}</b> <span class="muted">(${esc(n.webhook_hint)})</span>. Paste a new URL to replace it.</p>` : ""}
+    <div class="row"><input id="notifyUrl" type="url" autocomplete="off" spellcheck="false" placeholder="${n.webhook_set ? "Leave blank to keep the current webhook" : "https://hooks.slack.com/services/…"}" style="flex:1;min-width:220px">
+      ${n.webhook_set ? `<button class="sm ghost" id="notifyRemove">Remove</button>` : ""}</div>
+    <details class="more small"><summary>How to get a webhook URL</summary>
+      <p class="muted"><b>Slack:</b> add the Incoming Webhooks app to the channel and copy its webhook URL. <b>Teams:</b> in the channel, open Workflows and choose “Post to a channel when a webhook request is received”, then copy the URL it gives you. Anyone with the URL can post to the channel, so only owners see these settings.</p></details>
+    <fieldset class="checks" style="margin-top:10px"><legend class="small"><b>Post to the channel when</b></legend>
+      ${Object.entries(n.event_names).map(([k, label]) => `<label class="toggle"><input type="checkbox" data-notify-event="${k}" ${n.events.includes(k) ? "checked" : ""}> ${esc(label)}</label>`).join("")}</fieldset>
+    <p class="small" style="margin:14px 0 6px"><b>Email</b></p>
+    <label class="toggle"><input type="checkbox" id="notifyEmail" ${n.email && n.email_available ? "checked" : ""} ${n.email_available ? "" : "disabled"}> Email people when a field is assigned to them, or someone comments on a field they're assigned to or discussing</label>
+    ${n.email_available ? "" : `<p class="muted small" style="margin:2px 0 0 24px">Email is off on this server. An administrator turns it on by setting <code>SCHEMA_COMPASS_SMTP_HOST</code> and <code>SCHEMA_COMPASS_SMTP_FROM</code>.</p>`}
+    <div class="row" style="margin-top:12px"><button class="sm primary" id="notifySave">Save</button><button class="sm" id="notifyTest" ${n.webhook_set ? "" : "disabled title=\"Save a webhook first\""}>Send a test message</button></div>
+    ${n.recent.length ? `<details class="more small" style="margin-top:10px"><summary>Recent deliveries</summary><table class="grid small"><tbody>${n.recent.map(a => `<tr><td class="muted" style="white-space:nowrap">${when(a)}</td><td>${a.action === "notification_sent" ? "Sent" : `<span class="err">Failed</span>`}</td><td>${esc(a.channel)} · ${esc(a.to)}</td><td class="muted">${esc(a.event)}${a.error ? `: ${esc(a.error)}` : ""}</td></tr>`).join("")}</tbody></table></details>` : ""}`;
+  const save = async webhook => {
+    const events = [...card.querySelectorAll("[data-notify-event]:checked")].map(c => c.dataset.notifyEvent);
+    try {
+      await api(P("/notifications"), { method: "PUT", body: JSON.stringify({ webhook, events, email: n.email_available ? $("#notifyEmail").checked : n.email }) });
+      toast(webhook === "" ? "Webhook removed." : "Notification settings saved."); renderNotify();
+    } catch (err) { toast(err.message); }
+  };
+  $("#notifySave").addEventListener("click", () => save($("#notifyUrl").value.trim() || null));
+  $("#notifyRemove")?.addEventListener("click", () => save(""));
+  $("#notifyTest").addEventListener("click", async e => {
+    e.target.disabled = true;
+    try { await api(P("/notifications/test"), { method: "POST" }); toast("Test message sent. Check the channel."); }
+    catch (err) { toast(err.message); } finally { e.target.disabled = false; }
+  });
 }
 
 /* ---------------- sharing and activity ---------------- */
@@ -1041,6 +1098,7 @@ $("#docCard").addEventListener("click", async e => {
     $("#maxAi").textContent = S.config.max_ai_bulk;
     if (S.config.user) $("#who").value = S.config.user;
     await loadProjects();
+    await followLink();
   } catch (err) {
     $("#findOut").innerHTML = err.status === 401
       ? `<div class="card err">Please sign in. This server only accepts requests through your organization's sign-in.</div>`
