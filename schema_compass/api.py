@@ -481,7 +481,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                 table = e.source.find_table(row["source_table"])
                 col = table.column(row["source_column"])
             except ValueError:
-                table = col = None
+                col = None
             if col is not None:
                 source = dict(table=table.name, column=col.name, data_type=col.data_type or "")
                 listed = {x["source"] for x in (current or {}).get("entries", [])}
