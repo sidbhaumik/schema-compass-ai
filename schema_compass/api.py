@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from . import __version__
 from .excel import workbook
@@ -84,6 +84,15 @@ class FeedbackRequest(BaseModel):
     mapping_type: str = Field(default="", max_length=40)
     transformation: str = Field(default="", max_length=4000)
     extra_sources: list[str] = Field(default_factory=list, max_length=MAX_EXTRA_SOURCES)
+
+
+def invalid_fields(error: ValidationError, model: type[BaseModel]) -> str:
+    """Name the fields that failed validation, using the model's own field names, never the error's text."""
+    failed = {problem["loc"][0] for problem in error.errors() if problem.get("loc")}
+    names = [name for name in model.model_fields if name in failed]
+    if not names:
+        return "This row has a value that can't be read."
+    return f"Check {', '.join(names)}: a value is missing, too long or not allowed."
 
 
 class NotifyRequest(BaseModel):
@@ -1432,8 +1441,10 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                 saved += 1
             except HTTPException as error:
                 errors.append(dict(row=number, error=str(error.detail)))
-            except ValueError as error:
-                errors.append(dict(row=number, error=str(error).splitlines()[0]))
+            except ValidationError as error:
+                errors.append(dict(row=number, error=invalid_fields(error, FeedbackRequest)))
+            except ValueError:
+                errors.append(dict(row=number, error="This row has a value that can't be read."))
         e._table_cache.clear()
         p.audit(user.email, "decisions_imported", file=file.filename or "", saved=saved, errors=len(errors))
         return dict(saved=saved, skipped=skipped, errors=errors[:50], error_count=len(errors))

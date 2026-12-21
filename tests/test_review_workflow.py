@@ -107,6 +107,20 @@ class ReviewApiTests(unittest.TestCase):
                            mapping_type="not_populated")
         self.assertEqual(none.status_code, 200, none.text)
 
+    def test_import_errors_name_the_field_not_the_exception(self):
+        rows = [dict(target_table="x" * 600, target_column="refund_amount", reviewer_status="No source")]
+        buffer = io.StringIO()
+        writer = csv.DictWriter(buffer, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+        result = self.client.post(f"{self.base}/decisions/import",
+                                  files=dict(file=("reviewed.csv", buffer.getvalue()))).json()
+        self.assertEqual((result["saved"], result["error_count"]), (0, 1))
+        message = result["errors"][0]["error"]
+        self.assertEqual(message, "Check target_table: a value is missing, too long or not allowed.")
+        self.assertNotIn("validation error", message.lower())
+        self.assertNotIn("pydantic", message.lower())
+
     def test_progress_batch_import_and_sheets(self):
         tables = self.client.get(f"{self.base}/progress").json()
         returns = next(t for t in tables if t["table"].endswith("returns"))
