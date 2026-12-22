@@ -54,7 +54,7 @@ class UnitTests(unittest.TestCase):
         self.assertEqual((view["webhook_host"], view["webhook_hint"], view["events"], view["email"]),
                          ("hooks.slack.com", "…1234", ["comment"], False))
         self.assertNotIn(SLACK, str(view))
-        self.assertEqual(settings_view({})["events"], ["assigned", "comment", "signoff", "recheck"])
+        self.assertEqual(settings_view({})["events"], ["assigned", "comment", "signoff", "recheck", "checks"])
 
     def test_payloads(self):
         event = Event("comment", "Retail <wave 2>", "ana commented on t.c", "Ping <!channel> & see\nline two",

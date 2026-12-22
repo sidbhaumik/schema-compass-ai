@@ -25,6 +25,7 @@ from .quality import MAX_ALLOWED, normalize as normalize_quality, suggestions as
     summary as quality_summary
 from .value_maps import MAX_ENTRIES, normalize as normalize_values, parse_rows as value_rows_from, \
     summary as map_summary
+from .checks import CheckConfig, CheckError, DatabricksRunner, build as build_check, interpret as check_result
 from .dbt import export as dbt_export
 from .notify import EVENTS, Event, Notifier, check_webhook, field_link, public_base, settings_view
 from .table_rules import (JOIN_TYPES, MAX_JOINS, for_display, join_text, load_sql, normalize_rules,
@@ -150,6 +151,10 @@ class ValueMapRequest(BaseModel):
 
 
 # No source_table column: an S2T workbook reloaded as a reference reads every tab, and these aren't mappings.
+class CheckRequest(BaseModel):
+    target_table: str = Field(max_length=500)
+
+
 class QualityRequest(BaseModel):
     target_table: str = Field(max_length=500)
     target_column: str = Field(min_length=1, max_length=300)
@@ -215,11 +220,14 @@ async def read_upload(file: UploadFile) -> bytes:
 
 def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_dir: Path = SAMPLES,
                auth: AuthConfig | None = None, limiter: RateLimiter | None = None,
-               notifier: Notifier | None = None) -> FastAPI:
+               notifier: Notifier | None = None, checks: CheckConfig | None = None,
+               check_runner=None) -> FastAPI:
     app = FastAPI(title="Schema Compass", version=__version__)
     auth = auth or AuthConfig.from_env()
     limiter = limiter or RateLimiter()
     notifier = notifier or Notifier.from_env()
+    checks = checks or CheckConfig.from_env()
+    check_runner = check_runner or (DatabricksRunner(checks) if checks.enabled else None)
     app.add_middleware(SecurityMiddleware)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -580,7 +588,8 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         return dict(version=__version__, user=None if user.is_local else user.email, auth=auth.mode,
                     is_admin=user.is_admin, can_create=auth.can_create(user),
                     ai_review=getattr(reranker, "model", None),
-                    embeddings=getattr(embedder, "model_name", None), max_ai_bulk=MAX_AI_BULK)
+                    embeddings=getattr(embedder, "model_name", None), max_ai_bulk=MAX_AI_BULK,
+                    data_checks=checks.enabled)
 
     # --------------------------------------------------------------- samples
     def sample_dir(sample_id: str) -> Path:
@@ -1040,6 +1049,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             target, _ = resolve(e, table, None)
             owners, talk, profiles = e.feedback.assignments(), e.feedback.comment_summary(), p.profiles("target")
             maps, quality = e.feedback.value_maps(), e.feedback.quality_rules()
+            checked = (e.feedback.latest_check_runs().get(target.id) or {}).get("results", [])
             columns = []
             for c in target.columns:
                 r = statuses.get((target.id, c.name)) or {}
@@ -1056,7 +1066,9 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                     comments=(talk.get((target.id, c.name)) or {}).get("total", 0),
                                     profile=profiles.get(profile_key(target, c.name)),
                                     value_map=map_summary(maps.get((target.id, c.name))),
-                                    quality=quality_summary(quality.get((target.id, c.name)))))
+                                    quality=quality_summary(quality.get((target.id, c.name))),
+                                    checks=[dict(label=x["label"], failing=x["failing"]) for x in checked
+                                            if x["column"] == c.name]))
             table_status = statuses.get((target.id, ""))
             return dict(table=target.to_dict(), table_status=table_status, columns=columns)
         tables, signed, rules = [], e.feedback.latest_signoffs(), e.feedback.table_rules()
@@ -1200,6 +1212,67 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             raise HTTPException(400, str(error))
         p.audit(author, "quality_rules_saved", target=f"{target.id}.{field.name}", rules=quality_summary(rules))
         return quality_view(e, p, target, field)
+
+    # --------------------------------------------------------------- data checks
+    def check_view(e, target, role: str) -> dict:
+        saved = e.feedback.table_rules().get(target.id)
+        plan, reason = build_check(target, e.feedback.quality_rules(),
+                                   saved["rules"]["key_columns"] if saved else None)
+        if not checks.enabled:
+            reason = ("Data checks are off on this server. An administrator turns them on by naming a Databricks "
+                      "SQL warehouse in SCHEMA_COMPASS_CHECK_WAREHOUSE.")
+        runs = e.feedback.check_runs(target.id)
+        latest = runs[0] if runs else None
+        return dict(table=target.to_dict(), enabled=checks.enabled, reason=reason, sql=plan["sql"] if plan else None,
+                    can_run=bool(checks.enabled and plan and role != "viewer"), latest=latest,
+                    stale=bool(latest and plan and latest["fingerprint"] != plan["fingerprint"]),
+                    history=[dict(id=r["id"], created_at=r["created_at"], run_by=r["run_by"], rows=r["rows"],
+                                  failed=r["failed"]) for r in runs])
+
+    @app.get("/api/projects/{pid}/checks")
+    def get_checks(pid: str, table: str, request: Request):
+        _, p, role = access(request, pid)
+        e = engine(p)
+        return check_view(e, target_ref(e, table, None)[0], role)
+
+    @app.post("/api/projects/{pid}/checks")
+    def run_checks(pid: str, body: CheckRequest, request: Request):
+        """Run a table's data quality rules on the loaded table in Databricks. Only counts come back."""
+        user, p, role = access(request, pid, "reviewer")
+        if not checks.enabled or check_runner is None:
+            raise HTTPException(409, "Data checks are off on this server. An administrator turns them on by naming "
+                                     "a Databricks SQL warehouse in SCHEMA_COMPASS_CHECK_WAREHOUSE.")
+        limit(user, "check")
+        e = engine(p)
+        target, _ = target_ref(e, body.target_table, None)
+        saved = e.feedback.table_rules().get(target.id)
+        plan, reason = build_check(target, e.feedback.quality_rules(),
+                                   saved["rules"]["key_columns"] if saved else None)
+        if plan is None:
+            raise HTTPException(409, reason)
+        token = None
+        if checks.auth == "user" and not user.is_local:
+            token = request.headers.get("x-forwarded-access-token")
+            if not token:
+                raise HTTPException(409, "Checks run with your own Databricks access, but the app didn't receive "
+                                         "your sign-in. An administrator turns on user authorization with the sql "
+                                         "scope for this app, or sets SCHEMA_COMPASS_CHECK_AUTH=app.")
+        by = user.email if not user.is_local else "local user"
+        try:
+            row = check_runner.run(plan["sql"], token)
+        except CheckError as error:
+            p.audit(by, "check_failed", target=target.id, error=str(error)[:300])
+            raise HTTPException(502, str(error))
+        result = check_result(plan, row)
+        e.feedback.save_check_run(target_table=target.id, result=result, run_by=by)
+        p.audit(by, "checks_run", target=target.id, rows=result["rows"], failed=result["failed"])
+        if result["failed"]:
+            lines = [f"{r['column'] + ': ' if r['column'] else ''}{r['label']} ({r['failing']:,} rows)"
+                     for r in result["results"] if r["failing"]]
+            notify(p, request, "checks", f"Data checks on {target.name} found {result['failed']} rule"
+                   f"{'s' if result['failed'] != 1 else ''} broken in {result['rows']:,} rows",
+                   body="\n".join(lines[:10]), view="reviews")
+        return check_view(e, target, role)
 
     @app.get("/api/projects/{pid}/signoffs")
     def get_signoffs(pid: str, table: str, request: Request):

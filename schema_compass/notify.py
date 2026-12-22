@@ -21,6 +21,7 @@ EVENTS = {
     "comment": "Someone comments on a field",
     "signoff": "A table is signed off",
     "recheck": "A metadata upload leaves decisions to recheck",
+    "checks": "Data checks find rows that break the rules",
 }
 EMAIL_EVENTS = ("assigned", "comment")
 DEFAULT_HOSTS = ("hooks.slack.com", "*.webhook.office.com", "*.logic.azure.com", "*.environment.api.powerplatform.com")

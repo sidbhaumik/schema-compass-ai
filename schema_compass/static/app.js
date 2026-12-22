@@ -465,14 +465,14 @@ $("#staleCard").addEventListener("click", e => {
 async function showTableProgress(name) {
   S.progressTable = name;
   const q = `?table=${encodeURIComponent(name)}`;
-  let r, rules, signed; try { [r, rules, signed] = await Promise.all([api(P(`/progress${q}`)), api(P(`/table-rules${q}`)).catch(() => null), api(P(`/signoffs${q}`)).catch(() => null)]); } catch (err) { $("#tableProgress").innerHTML = ""; S.progressTable = null; return; }
+  let r, rules, signed, checked; try { [r, rules, signed, checked] = await Promise.all([api(P(`/progress${q}`)), api(P(`/table-rules${q}`)).catch(() => null), api(P(`/signoffs${q}`)).catch(() => null), api(P(`/checks${q}`)).catch(() => null)]); } catch (err) { $("#tableProgress").innerHTML = ""; S.progressTable = null; return; }
   const reviewer = can("reviewer"), open = queueFields(r.columns, r.table.name).length;
-  S.progressDetail = r; S.rulesInfo = rules; S.signoff = signed;
+  S.progressDetail = r; S.rulesInfo = rules; S.signoff = signed; S.checks = checked;
   $("#tableProgress").innerHTML = `<div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0" class="mono">${esc(r.table.name)}</h2><span class="spacer"></span>
     ${reviewer && open ? `<button class="sm primary" data-queue-table>Review ${plural(open, "open field")} one by one</button><button class="sm" data-map-table="${esc(r.table.name)}">Review in bulk</button>` : ""}<span class="muted small">Mapping sheet:</span><a class="btn sm" href="${P(`/map-table.xlsx?table=${encodeURIComponent(r.table.id)}`)}">Excel</a><a class="btn sm" href="${P(`/map-table.csv?table=${encodeURIComponent(r.table.id)}`)}">CSV</a><button class="sm ghost" data-close-progress>Close</button></div>
-    ${rules ? `<div id="rulesBox">${rulesHtml(rules)}</div>` : ""}${signed ? `<div id="signoffBox">${signoffHtml(signed)}</div>` : ""}
+    ${rules ? `<div id="rulesBox">${rulesHtml(rules)}</div>` : ""}${signed ? `<div id="signoffBox">${signoffHtml(signed)}</div>` : ""}${checked ? `<div id="checksBox">${checksHtml(checked)}</div>` : ""}
     <div class="scroll"><table class="grid"><thead><tr><th>Target column</th><th>Status</th><th>Source</th><th>How</th><th>Load rule</th><th>By</th><th></th></tr></thead><tbody>${r.columns.map(c => `<tr>
-      <td class="mono"><b>${esc(c.column)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div><div class="plain">${profileLine(c.profile)}</div>${c.quality ? `<div class="small plain">Rules: ${esc(c.quality)}</div>` : ""}</td>
+      <td class="mono"><b>${esc(c.column)}</b><div class="muted small plain">${esc([c.logical_name, c.data_type].filter(Boolean).join(" · "))}</div><div class="plain">${profileLine(c.profile)}</div>${c.quality ? `<div class="small plain">Rules: ${esc(c.quality)}</div>` : ""}${checkLine(c.checks)}</td>
       <td>${statusPill(c.status)}${problemList(c.problems)}${c.assignee ? `<div class="small muted">Assigned to ${esc(c.assignee)}</div>` : ""}${c.comments ? `<div class="small muted">${plural(c.comments, "comment")}</div>` : ""}</td><td class="mono">${esc(c.source || "—")}${c.extra_sources.length ? `<div class="muted small">+ ${esc(c.extra_sources.join(", "))}</div>` : ""}</td>
       <td class="small">${esc((c.mapping_type || "").replace("_", " "))}${c.value_map ? `<div class="muted">Values: ${esc(c.value_map)}</div>` : ""}</td><td class="small" style="max-width:280px"><code>${esc(c.transformation)}</code>${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}</td>
       <td class="small muted">${esc(c.reviewer)}${c.decided_at ? `<br>${esc(c.decided_at.slice(0, 10))}` : ""}</td>
@@ -498,6 +498,7 @@ $("#tableProgress").addEventListener("click", e => {
   if (e.target.closest("[data-queue-changed]")) { const s = S.signoff; startQueue(`${tableName(s.table.id)}: changed since version ${s.state.version}`, s.state.changed_fields.map(column => ({ table: s.table.name, column }))); return; }
   const cmp = e.target.closest("[data-compare]"); if (cmp) { showComparison(+cmp.dataset.compare); return; }
   if (e.target.closest("[data-load-sql]")) { showLoadSql(); return; }
+  const rc = e.target.closest("[data-run-checks]"); if (rc) { runChecks(rc); return; }
   if (e.target.closest("[data-dbt]")) { downloadDbt(P(`/dbt.zip?table=${encodeURIComponent(S.rulesInfo.table.id)}`)); return; }
   const m = e.target.closest("[data-map-table]"); if (m) { $("#mapTable").value = m.dataset.mapTable; location.hash = "#bulk"; $("#mapBtn").click(); return; }
   openField(e);
@@ -679,6 +680,41 @@ async function showComparison(version) {
     const items = d.fields.map(f => f.text).concat(d.rules_changed ? ["The table rules changed."] : []);
     $("#compareOut").innerHTML = `<div class="recorded" style="margin:10px 0 0"><b>Changes since version ${d.version}</b>${items.length ? `<ul class="list small">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="muted small" style="margin:4px 0 0">None: the mapping matches version ${d.version}.</p>`}</div>`;
   } catch (err) { toast(err.message); }
+}
+
+/* ---------------- data checks ---------------- */
+const checkPill = run => run.passed ? `<span class="pill" style="color:var(--use);background:var(--use-bg)">All rules pass</span>`
+  : `<span class="pill" style="color:var(--warn);background:var(--low-bg)">${plural(run.failed, "rule")} broken</span>`;
+function checkLine(results) {
+  if (!results?.length) return "";
+  const bad = results.filter(x => x.failing);
+  return `<div class="small plain">Last check: ${bad.length ? `<span class="err">${bad.map(x => `${esc(x.label.toLowerCase())} in ${Number(x.failing).toLocaleString()} rows`).join("; ")}</span>` : `<span style="color:var(--use)">passes</span>`}</div>`;
+}
+function checksHtml(c) {
+  const run = c.latest, n = v => Number(v).toLocaleString(), share = f => run.rows ? ` <span class="muted">(${(100 * f / run.rows).toFixed(f * 1000 < run.rows ? 2 : 1)}%)</span>` : "";
+  const button = c.can_run ? `<button class="sm${run ? "" : " primary"}" data-run-checks>${run ? "Run again" : "Run checks"}</button>` : "";
+  const about = `<p class="muted small" style="margin:4px 0 0">Runs this table's data quality rules${c.sql && /COUNT\(DISTINCT/.test(c.sql) ? " and key" : ""} against the loaded table in Databricks. Only counts come back; no rows leave the warehouse.</p>`;
+  if (!run) return `<div class="rules"><div class="row"><h3 style="margin:0">Data checks</h3><span class="spacer"></span>${button}</div>${about}${c.reason ? `<p class="small" style="margin:6px 0 0">${esc(c.reason)}</p>` : ""}${querySql(c.sql)}</div>`;
+  const bad = run.results.filter(x => x.failing), good = run.results.filter(x => !x.failing);
+  const row = x => `<tr><td class="mono">${esc(x.column || (x.key || []).join(", "))}</td><td>${esc(x.label)}</td><td style="text-align:right">${n(x.failing)}${x.failing ? share(x.failing) : ""}</td></tr>`;
+  return `<div class="rules"><div class="row"><h3 style="margin:0">Data checks</h3><span class="spacer"></span>${button}</div>
+    <p class="small" style="margin:6px 0 0">${checkPill(run)} <span class="muted">${n(run.rows)} rows checked by ${esc(run.run_by)}, ${esc(run.created_at.slice(0, 16).replace("T", " "))}.</span></p>
+    ${c.stale ? `<div class="warnbox" style="margin-top:8px">The rules or key changed since this run, so these results may be out of date.${c.can_run ? " Run the checks again." : ""}</div>` : ""}
+    ${c.reason && !c.can_run && c.enabled ? `<p class="small" style="margin:6px 0 0">${esc(c.reason)}</p>` : ""}
+    ${bad.length ? `<table class="grid small" style="margin-top:8px"><thead><tr><th>Field</th><th>Broken rule</th><th style="text-align:right">Rows</th></tr></thead><tbody>${bad.map(row).join("")}</tbody></table>` : ""}
+    ${good.length ? `<details class="more small" style="margin-top:8px"${bad.length ? "" : " open"}><summary>${plural(good.length, "rule")} pass</summary><table class="grid small"><tbody>${good.map(row).join("")}</tbody></table></details>` : ""}
+    ${querySql(c.sql)}
+    ${c.history.length > 1 ? `<details class="more small" style="margin-top:6px"><summary>Earlier runs</summary><ul class="list">${c.history.slice(1).map(h => `<li>${esc(h.created_at.slice(0, 16).replace("T", " "))} · ${esc(h.run_by)} · ${n(h.rows)} rows · ${h.failed ? `<span class="err">${plural(h.failed, "rule")} broken</span>` : "all pass"}</li>`).join("")}</ul></details>` : ""}</div>`;
+}
+const querySql = sql => sql ? `<details class="more small" style="margin-top:6px"><summary>The query it runs</summary><pre class="mono" style="white-space:pre-wrap;margin:6px 0 0">${esc(sql)}</pre></details>` : "";
+async function runChecks(button) {
+  button.disabled = true; button.textContent = "Running…";
+  try {
+    const c = await api(P("/checks"), { method: "POST", body: JSON.stringify({ target_table: S.checks.table.id }) });
+    toast(c.latest.passed ? "Every rule passes." : `${plural(c.latest.failed, "rule")} broken.`);
+    await showTableProgress(S.progressTable);
+    $("#checksBox")?.scrollIntoView({ block: "nearest" });
+  } catch (err) { toast(err.message); button.disabled = false; button.textContent = "Run checks"; }
 }
 
 /* ---------------- table rules and draft SQL ---------------- */

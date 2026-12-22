@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Data checks
+- **Run checks** in a table's new **Data checks** box runs its data quality rules and key against the loaded table in Databricks, and shows how many rows the table has and how many break each rule. Each field's row in the table view shows its last result, and the box lists the last ten runs and says when the rules changed since.
+- The app writes the one query a check runs from the saved rules; nothing typed by a reviewer runs as SQL. Only counts come back, never data rows, and **The query it runs** shows the SQL.
+- On Databricks Apps with the `sql` user authorization scope, checks run with the signed-in person's own access (`SCHEMA_COMPASS_CHECK_AUTH=user`, the default). Set it to `app` to use the app's own credentials instead.
+- Off until an admin names a SQL warehouse in `SCHEMA_COMPASS_CHECK_WAREHOUSE`. Runs need the reviewer role, are rate limited, time out after `SCHEMA_COMPASS_CHECK_TIMEOUT` seconds (120 by default), and are recorded in the project's activity.
+- A new notification event tells the team channel when a run finds broken rules.
+
 ## 1.12.0 (2026-12-11)
 
 ### Notifications

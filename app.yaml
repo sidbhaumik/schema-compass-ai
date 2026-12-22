@@ -19,6 +19,11 @@ env:
 #  - name: ANTHROPIC_API_KEY
 #    valueFrom: anthropic-api-key
 
+# Optional data checks: add a SQL warehouse resource (key "sql-warehouse", Can use) and the "sql" user
+# authorization scope, so checks run with each person's own access. Then uncomment:
+#  - name: SCHEMA_COMPASS_CHECK_WAREHOUSE
+#    valueFrom: sql-warehouse
+
 # Optional email notifications: add a secret resource (key "smtp-password"), then uncomment and fill in:
 #  - name: SCHEMA_COMPASS_SMTP_HOST
 #    value: smtp.example.com
