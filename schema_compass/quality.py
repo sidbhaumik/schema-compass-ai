@@ -143,21 +143,37 @@ def _quote(text: str, platform: str) -> str:
     return quote_text(text, platform)
 
 
+CHECK_NAMES = {
+    "missing": "Required, but empty",
+    "duplicates": "Unique, but repeated",
+    "not_allowed": "Not an allowed value",
+    "bad_pattern": "Doesn't match the pattern",
+    "below_min": "Below the minimum",
+    "above_max": "Above the maximum",
+    "too_long": "Longer than the maximum length",
+}
+
+
 def check_columns(name: str, ref: str, rules: dict, data_type: str | None, platform: str) -> list[str]:
     """Aggregate expressions, one per rule, that count the rows breaking it. Each is named after the field."""
+    label = re.sub(r"[^A-Za-z0-9_]+", "_", name).strip("_").lower() or "field"
+    return [f"{expr} AS {label}_{what}" for what, expr in check_exprs(ref, rules, data_type, platform)]
+
+
+def check_exprs(ref: str, rules: dict, data_type: str | None, platform: str) -> list[tuple[str, str]]:
+    """(rule, aggregate expression) pairs: each expression counts the rows breaking that rule."""
     family = type_family(data_type)
     text_type = "STRING" if platform == "DATABRICKS" else "VARCHAR"
     as_text = ref if family in ("TEXT", None) else f"CAST({ref} AS {text_type})"
-    label = re.sub(r"[^A-Za-z0-9_]+", "_", name).strip("_").lower() or "field"
     out = []
 
     def count(condition: str, what: str):
-        out.append(f"SUM(CASE WHEN {condition} THEN 1 ELSE 0 END) AS {label}_{what}")
+        out.append((what, f"SUM(CASE WHEN {condition} THEN 1 ELSE 0 END)"))
 
     if rules.get("required"):
         count(f"{ref} IS NULL OR TRIM({ref}) = ''" if family == "TEXT" else f"{ref} IS NULL", "missing")
     if rules.get("unique"):
-        out.append(f"COUNT({ref}) - COUNT(DISTINCT {ref}) AS {label}_duplicates")
+        out.append(("duplicates", f"COUNT({ref}) - COUNT(DISTINCT {ref})"))
     if rules.get("allowed"):
         values = ", ".join(literal(v, data_type, platform) for v in rules["allowed"])
         count(f"{ref} IS NOT NULL AND {ref} NOT IN ({values})", "not_allowed")

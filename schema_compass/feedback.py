@@ -71,6 +71,12 @@ CREATE TABLE IF NOT EXISTS quality_rules (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS quality_rules_field ON quality_rules(target_table, target_column, id);
+CREATE TABLE IF NOT EXISTS check_runs (
+    id INTEGER PRIMARY KEY,
+    target_table TEXT NOT NULL, run_by TEXT NOT NULL, result TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS check_runs_table ON check_runs(target_table, id);
 """
 MAX_COMMENT = 2000
 MAX_ASSIGNEE = 120
@@ -319,6 +325,29 @@ class FeedbackStore:
                     out[(r["target_table"], r["target_column"])] = dict(
                         rules, author=r["author"], created_at=r["created_at"], versions=r["versions"])
             return out
+
+    # ------------------------------------------------------- data checks
+    def save_check_run(self, *, target_table: str, result: dict, run_by: str) -> dict:
+        """Record the counts a data check returned. Runs are kept as history."""
+        row = self._write("check_runs", dict(target_table=target_table, run_by=(run_by or "").strip() or "unknown",
+                                             result=json.dumps(result)))
+        return dict(row, result=result)
+
+    def check_runs(self, target_table: str, limit: int = 10) -> list[dict]:
+        """A table's most recent check runs, newest first."""
+        with closing(self._connect()) as db:
+            rows = db.execute("SELECT * FROM check_runs WHERE target_table = ? ORDER BY id DESC LIMIT ?",
+                              (target_table, limit)).fetchall()
+        return [dict(id=r["id"], run_by=r["run_by"], created_at=r["created_at"], **json.loads(r["result"]))
+                for r in rows]
+
+    def latest_check_runs(self) -> dict[str, dict]:
+        """The newest check run of each table that has one, keyed by target table id."""
+        with closing(self._connect()) as db:
+            rows = db.execute("SELECT c.* FROM check_runs c JOIN (SELECT max(id) AS last FROM check_runs "
+                              "GROUP BY target_table) n ON c.id = n.last").fetchall()
+        return {r["target_table"]: dict(id=r["id"], run_by=r["run_by"], created_at=r["created_at"],
+                                        **json.loads(r["result"])) for r in rows}
 
     # ------------------------------------------------------- sign-off
     def sign_off(self, *, target_table: str, snapshot: dict, signed_by: str, note: str = "") -> dict:

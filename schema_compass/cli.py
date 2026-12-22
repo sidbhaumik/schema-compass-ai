@@ -121,12 +121,17 @@ def main(argv=None):
             reranker = reranker_from_env(effort=os.environ.get("SCHEMA_COMPASS_EFFORT", "medium"))
         from .security import AuthConfig
 
+        from .checks import CheckConfig
+
         try:
             auth = AuthConfig.from_env()
+            checks = CheckConfig.from_env()
         except ValueError as error:
             parser.exit(2, f"Error: {error}\n")
         print(f"Schema Compass {__version__}: projects in {workspace.home}; sign-in mode {auth.mode}; AI review "
-              f"{'on (' + reranker.model + ')' if reranker else 'off'}; open http://{args.host}:{args.port}")
+              f"{'on (' + reranker.model + ')' if reranker else 'off'}; data checks "
+              f"{'on (runs as ' + ('the signed-in user' if checks.auth == 'user' and auth.mode == 'proxy' else 'this server') + ')' if checks.enabled else 'off'}; "
+              f"open http://{args.host}:{args.port}")
         if auth.mode == "local" and args.host not in {"127.0.0.1", "localhost", "::1"}:
             if os.environ.get("SCHEMA_COMPASS_CONTAINER"):
                 print("NOTE: single-user mode. Publish the port on localhost only (docker run -p 127.0.0.1:8000:8000); "
@@ -137,7 +142,7 @@ def main(argv=None):
         if auth.mode == "proxy":
             print(f"Trusting the {auth.header} header for identity. Make sure clients can only reach this server "
                   f"through your sign-in proxy. Admins: {len(auth.admins)} configured.")
-        uvicorn.run(create_app(workspace, embedder=embedder, reranker=reranker, auth=auth), host=args.host,
+        uvicorn.run(create_app(workspace, embedder=embedder, reranker=reranker, auth=auth, checks=checks), host=args.host,
                     port=args.port, server_header=False)
         return
 

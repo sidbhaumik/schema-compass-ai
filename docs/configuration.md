@@ -17,17 +17,27 @@ Every setting for the server (`python -m schema_compass.cli serve`, the Docker i
 | Email notifications | | `SCHEMA_COMPASS_SMTP_HOST`, `SCHEMA_COMPASS_SMTP_FROM`, and optionally `SCHEMA_COMPASS_SMTP_PORT`, `SCHEMA_COMPASS_SMTP_USER`, `SCHEMA_COMPASS_SMTP_PASSWORD`, `SCHEMA_COMPASS_SMTP_SECURITY` (`starttls`, `ssl` or `none`) | off; port 587 with `starttls` (465 with `ssl`) |
 | Links in notifications | | `SCHEMA_COMPASS_PUBLIC_URL` (the address people open the app at) | taken from the request (`X-Forwarded-Host` behind a proxy) |
 | Extra webhook hosts | | `SCHEMA_COMPASS_WEBHOOK_HOSTS` (comma-separated; `*.` wildcards allowed) | Slack and Microsoft Teams only |
+| Data checks | | `SCHEMA_COMPASS_CHECK_WAREHOUSE` (a Databricks SQL warehouse ID), `SCHEMA_COMPASS_CHECK_AUTH` (`user` or `app`), `SCHEMA_COMPASS_CHECK_TIMEOUT` (seconds, up to 600) | off; `user`; 120 |
 
 ## Notifications
 
 Project owners set them under **Project setup → Notifications**:
 
-- **Team channel:** a Slack or Microsoft Teams webhook URL. The channel gets a message, with a link back to the field, when a field is assigned, someone comments, a table is signed off, or a metadata upload leaves decisions to recheck. Owners pick which of these to send, and **Send a test message** checks the URL.
+- **Team channel:** a Slack or Microsoft Teams webhook URL. The channel gets a message, with a link back to the field, when a field is assigned, someone comments, a table is signed off, a metadata upload leaves decisions to recheck, or [data checks](#data-checks) find broken rules. Owners pick which of these to send, and **Send a test message** checks the URL.
 - **Email:** when a field is assigned to someone, they get an email. When someone comments on a field, its assignee and everyone who commented on it before get one. The author doesn't, and nobody gets email about their own action. Email only goes to people recorded by email address, which is always the case behind sign-in. It needs the SMTP settings above, and owners can turn it off per project.
 
 Delivery happens in the background, so a slow or broken channel never holds up the app. Each message sent, or failure with its reason, is recorded in the project's activity, and the last five show under **Recent deliveries**.
 
 Anyone with a webhook URL can post to its channel. Only owners can see or change one; the app shows just its host and last four characters. To stop the setting being used to reach other servers, webhooks must use `https` and go to Slack or Teams hosts (`hooks.slack.com`, `*.webhook.office.com`, `*.logic.azure.com`, `*.environment.api.powerplatform.com`). An admin can allow more with `SCHEMA_COMPASS_WEBHOOK_HOSTS`, for example a self-hosted Mattermost.
+
+## Data checks
+
+**Run checks** in a table's **Data checks** box (under **Decisions**, open a table) runs its data quality rules, and its key from the table rules, against the loaded table in Databricks. The result shows how many rows the table has and how many break each rule, next to each field, and the last ten runs are listed. If the rules change after a run, the box says the results may be out of date. With notifications on, the team channel hears when a run finds broken rules.
+
+- **What runs:** one `SELECT` of counts (`COUNT(*)`, and a `SUM(CASE ...)` per rule), written by the app from the saved rules. Nothing a reviewer types is run as SQL, and only counts come back: no data rows leave the warehouse. **The query it runs** in the box shows it.
+- **Where:** Databricks tables only, on the SQL warehouse named in `SCHEMA_COMPASS_CHECK_WAREHOUSE`. For Snowflake tables, use the checks in Draft SQL or the dbt export.
+- **Who:** reviewers and owners. Each run is recorded in the project's activity, and `SCHEMA_COMPASS_CHECK_TIMEOUT` cancels a run that takes too long.
+- **Whose access:** with `SCHEMA_COMPASS_CHECK_AUTH=user` (the default), on Databricks Apps a check runs as the person who started it, using the token Databricks passes when the app has [user authorization](deploy.md#databricks-apps) with the `sql` scope. They only get counts for tables they can already query. With `app`, checks run with the server's own credentials (the app's service principal, or the Databricks CLI profile or environment variables when you run it yourself), so anyone with the reviewer role gets counts for any table those credentials can read. In single-user mode the server's credentials are always used.
 
 ## AI review
 
