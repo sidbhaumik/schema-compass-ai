@@ -702,7 +702,7 @@ function checksHtml(c) {
     ${c.stale ? `<div class="warnbox" style="margin-top:8px">The rules or key changed since this run, so these results may be out of date.${c.can_run ? " Run the checks again." : ""}</div>` : ""}
     ${c.reason && !c.can_run && c.enabled ? `<p class="small" style="margin:6px 0 0">${esc(c.reason)}</p>` : ""}
     ${bad.length ? `<table class="grid small" style="margin-top:8px"><thead><tr><th>Field</th><th>Broken rule</th><th style="text-align:right">Rows</th></tr></thead><tbody>${bad.map(row).join("")}</tbody></table>` : ""}
-    ${good.length ? `<details class="more small" style="margin-top:8px"${bad.length ? "" : " open"}><summary>${plural(good.length, "rule")} pass</summary><table class="grid small"><tbody>${good.map(row).join("")}</tbody></table></details>` : ""}
+    ${good.length ? `<details class="more small" style="margin-top:8px"${bad.length ? "" : " open"}><summary>${plural(good.length, "rule")} ${good.length === 1 ? "passes" : "pass"}</summary><table class="grid small"><tbody>${good.map(row).join("")}</tbody></table></details>` : ""}
     ${querySql(c.sql)}
     ${c.history.length > 1 ? `<details class="more small" style="margin-top:6px"><summary>Earlier runs</summary><ul class="list">${c.history.slice(1).map(h => `<li>${esc(h.created_at.slice(0, 16).replace("T", " "))} · ${esc(h.run_by)} · ${n(h.rows)} rows · ${h.failed ? `<span class="err">${plural(h.failed, "rule")} broken</span>` : "all pass"}</li>`).join("")}</ul></details>` : ""}</div>`;
 }

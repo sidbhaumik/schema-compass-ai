@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.13.0 (2026-12-22)
 
 ### Data checks
 - **Run checks** in a table's new **Data checks** box runs its data quality rules and key against the loaded table in Databricks, and shows how many rows the table has and how many break each rule. Each field's row in the table view shows its last result, and the box lists the last ten runs and says when the rules changed since.
