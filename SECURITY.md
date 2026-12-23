@@ -12,7 +12,7 @@ Only the latest release receives security fixes.
 
 ## Security model
 
-Schema Compass works with **metadata only**: table and column names, descriptions and types. It never connects to or reads data rows unless you point the CLI connectors at a warehouse.
+Schema Compass works with **metadata only**: table and column names, descriptions and types. It never reads data rows. If an administrator names a SQL warehouse, data checks bring back counts, and the Unity Catalog import reads names, types and comments from `information_schema`.
 
 | Mode | Who can use it | Identity |
 | --- | --- | --- |

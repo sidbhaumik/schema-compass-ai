@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from . import __version__
+from . import __version__, unity
 from .excel import workbook
 from .export import COLUMNS as SHEET_COLUMNS, bulk_requests, result_row, to_csv
 from .feedback import MAX_ASSIGNEE, MAX_COMMENT, MAX_EXTRA_SOURCES, S2T_COLUMNS, display_table
@@ -31,7 +31,7 @@ from .notify import EVENTS, Event, Notifier, check_webhook, field_link, public_b
 from .table_rules import (JOIN_TYPES, MAX_JOINS, for_display, join_text, load_sql, normalize_rules,
                           rule_warnings, suggested_rules)
 from .security import AuthConfig, Principal, RateLimiter, SecurityMiddleware, require, role_for
-from .workspace import Project, Workspace, list_samples, read_table_file, valid_email
+from .workspace import MAX_ROWS, Project, Workspace, list_samples, read_table_file, valid_email
 
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
@@ -100,6 +100,14 @@ class NotifyRequest(BaseModel):
     webhook: str | None = Field(default=None, max_length=600)  # None keeps the saved URL, "" removes it
     events: list[str] = Field(default_factory=lambda: list(EVENTS), max_length=10)
     email: bool = True
+
+
+class UnityImportRequest(BaseModel):
+    catalog: str = Field(default="", max_length=255)  # empty with refresh
+    schemas: list[str] = Field(default_factory=list, max_length=unity.MAX_SCHEMAS)
+    keep_others: bool = False
+    refresh: bool = False     # read again the schemas imported before
+    confirm: bool = False     # go ahead even though tables would be removed
 
 
 class CommentRequest(BaseModel):
@@ -589,7 +597,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                     is_admin=user.is_admin, can_create=auth.can_create(user),
                     ai_review=getattr(reranker, "model", None),
                     embeddings=getattr(embedder, "model_name", None), max_ai_bulk=MAX_AI_BULK,
-                    data_checks=checks.enabled)
+                    data_checks=checks.enabled, unity_import=checks.enabled)
 
     # --------------------------------------------------------------- samples
     def sample_dir(sample_id: str) -> Path:
@@ -759,6 +767,9 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             raise HTTPException(400, str(error))
         p.audit(user.email, "metadata_uploaded", side=side, file=report.get("file"),
                 tables=report.get("tables"), columns=report.get("columns"))
+        return after_metadata(p, request, user, side, report)
+
+    def after_metadata(p: Project, request: Request, user: Principal, side: str, report: dict) -> dict:
         try:  # decisions that the new metadata no longer supports
             report = dict(report, stale_decisions=len(stale_decisions(p.engine(embedder=embedder, reranker=reranker))))
         except ValueError:  # the other side isn't uploaded yet
@@ -768,6 +779,85 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             notify(p, request, "recheck", f"{user.email if not user.is_local else 'Someone'} uploaded new {side} "
                    f"metadata: {n} decision{'s' if n != 1 else ''} to recheck", view="reviews")
         return report
+
+    # --------------------------------------------------------------- Unity Catalog
+    def warehouse_token(request: Request, user: Principal, what: str) -> str | None:
+        """The signed-in person's Databricks token, or None to use the server's own access."""
+        if checks.auth != "user" or user.is_local:
+            return None
+        token = request.headers.get("x-forwarded-access-token")
+        if not token:
+            raise HTTPException(409, f"{what} with your own Databricks access, but the app didn't receive "
+                                     "your sign-in. An administrator turns on user authorization with the sql "
+                                     "scope for this app, or sets SCHEMA_COMPASS_CHECK_AUTH=app.")
+        return token
+
+    def unity_call(pid: str, request: Request, action: str):
+        """Checks every Unity Catalog request: a project owner, on a server with a warehouse."""
+        user, p, _ = access(request, pid, "owner")
+        if not checks.enabled or check_runner is None:
+            raise HTTPException(409, "Importing from Unity Catalog is off on this server. An administrator turns it on "
+                                     "by naming a Databricks SQL warehouse in SCHEMA_COMPASS_CHECK_WAREHOUSE.")
+        limit(user, action)
+        return user, p, warehouse_token(request, user, "Imports run")
+
+    @app.get("/api/projects/{pid}/unity/catalogs")
+    def unity_catalogs(pid: str, request: Request):
+        _, _, token = unity_call(pid, request, "browse")
+        try:
+            return dict(catalogs=unity.list_catalogs(check_runner, token))
+        except CheckError as error:
+            raise HTTPException(502, str(error))
+
+    @app.get("/api/projects/{pid}/unity/schemas")
+    def unity_schemas(pid: str, catalog: str, request: Request):
+        _, _, token = unity_call(pid, request, "browse")
+        try:
+            return dict(catalog=catalog, schemas=unity.list_schemas(check_runner, token, catalog))
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        except CheckError as error:
+            raise HTTPException(502, str(error))
+
+    @app.post("/api/projects/{pid}/unity/{side}")
+    def unity_import(pid: str, side: str, body: UnityImportRequest, request: Request):
+        """Import schemas from Unity Catalog, or refresh the ones imported before. If tables would disappear from
+        the project, nothing is saved until the request is sent again with confirm."""
+        if side not in {"source", "target"}:
+            raise HTTPException(404, "Unknown side.")
+        user, p, token = unity_call(pid, request, "upload")
+        saved = p.meta.get(f"{side}_unity") or {}
+        if body.refresh:
+            if not saved:
+                raise HTTPException(409, f"The {side} metadata wasn't imported from Unity Catalog, so there's nothing to refresh.")
+            chosen = keep = saved
+        else:
+            if not body.catalog or not body.schemas:
+                raise HTTPException(400, "Choose a catalog and at least one schema.")
+            chosen = {body.catalog: sorted(set(body.schemas))}
+            keep = dict(saved, **{body.catalog: sorted({*saved.get(body.catalog, []), *body.schemas})}) if body.keep_others else chosen
+            if len(keep) > unity.MAX_CATALOGS:
+                raise HTTPException(400, f"A project can import from up to {unity.MAX_CATALOGS} catalogs.")
+        by = user.email if not user.is_local else "local user"
+        try:
+            found, skipped = unity.fetch(check_runner, token, chosen, MAX_ROWS)
+            current = p.metadata_rows(side)
+            rows = unity.merge(found, current, chosen, body.keep_others or body.refresh)
+            diff = unity.changes(current, rows)
+            if diff["removed_tables"] and not body.confirm:
+                return dict(needs_confirmation=True, changes=dict(diff, removed=len(diff["removed_tables"]),
+                                                                  removed_tables=diff["removed_tables"][:10]))
+            report = p.import_unity(side, rows, unity.label(keep), keep)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        except CheckError as error:
+            p.audit(by, "unity_import_failed", side=side, error=str(error)[:300])
+            raise HTTPException(502, str(error))
+        p.audit(by, "metadata_refreshed" if body.refresh else "metadata_imported", side=side, file=report["file"],
+                tables=report["tables"], columns=report["columns"])
+        diff = dict(diff, removed=len(diff["removed_tables"]), removed_tables=diff["removed_tables"][:10])
+        return after_metadata(p, request, user, side, dict(report, changes=diff, skipped=len(skipped),
+                                                                   skipped_tables=skipped[:10]))
 
     @app.get("/api/projects/{pid}/stale")
     def stale(pid: str, request: Request):
@@ -1250,13 +1340,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
                                    saved["rules"]["key_columns"] if saved else None)
         if plan is None:
             raise HTTPException(409, reason)
-        token = None
-        if checks.auth == "user" and not user.is_local:
-            token = request.headers.get("x-forwarded-access-token")
-            if not token:
-                raise HTTPException(409, "Checks run with your own Databricks access, but the app didn't receive "
-                                         "your sign-in. An administrator turns on user authorization with the sql "
-                                         "scope for this app, or sets SCHEMA_COMPASS_CHECK_AUTH=app.")
+        token = warehouse_token(request, user, "Checks run")
         by = user.email if not user.is_local else "local user"
         try:
             row = check_runner.run(plan["sql"], token)

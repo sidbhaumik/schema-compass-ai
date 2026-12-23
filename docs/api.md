@@ -27,6 +27,8 @@ The web app's API is scoped to projects. Interactive docs are at **http://127.0.
 | `GET` / `POST` | `/api/projects` | List or create projects |
 | `GET` / `DELETE` | `/api/projects/{id}` | Project details and stats, or delete (owners) |
 | `POST` | `/api/projects/{id}/metadata/{source\|target}` | Upload metadata (multipart `file`, optional `platform`) and get a quality report, with `stale_decisions`: how many recorded decisions the new metadata no longer supports |
+| `GET` | `/api/projects/{id}/unity/catalogs`, `.../unity/schemas?catalog=` | Unity Catalog catalogs, and a catalog's schemas with table counts, that the person can see (owners) |
+| `POST` | `/api/projects/{id}/unity/{source\|target}` | `{"catalog", "schemas", "keep_others"}` imports metadata, or `{"refresh": true}` reads the same schemas again (owners). Returns the quality report with `changes`, `skipped_tables` (tables Databricks lists no columns for) and `stale_decisions`. If tables would be removed it saves nothing and returns `needs_confirmation`; send it again with `"confirm": true` |
 | `GET` / `POST` / `DELETE` | `/api/projects/{id}/knowledge` | Search, add or remove reference documents, including glossaries |
 | `GET` | `/api/projects/{id}/suggest?q=&table=&side=target` | Typeahead for tables and columns, on the target side (default) or `side=source` |
 | `POST` | `/api/projects/{id}/match` | `{"table": ..., "column": ..., "rerank": false}` returns the decision, advice, trace, candidates and evidence, plus `recorded`: the reviewer decision on record, if any |

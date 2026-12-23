@@ -19,8 +19,8 @@ env:
 #  - name: ANTHROPIC_API_KEY
 #    valueFrom: anthropic-api-key
 
-# Optional data checks: add a SQL warehouse resource (key "sql-warehouse", Can use) and the "sql" user
-# authorization scope, so checks run with each person's own access. Then uncomment:
+# Optional data checks and Unity Catalog import: add a SQL warehouse resource (key "sql-warehouse", Can use) and the "sql" user
+# authorization scope, so they run with each person's own access. Then uncomment:
 #  - name: SCHEMA_COMPASS_CHECK_WAREHOUSE
 #    valueFrom: sql-warehouse
 

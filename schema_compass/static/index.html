@@ -230,6 +230,19 @@
     <div class="actions" style="justify-content:flex-end"><button type="button" class="ghost hide" id="qualityClear">Remove all rules</button><span class="spacer"></span><button value="cancel" formnovalidate>Close</button><button class="primary" value="ok" id="qualitySave">Save</button></div>
   </form>
 </dialog>
+<dialog id="unityDlg" style="max-width:560px">
+  <form method="dialog" id="unityForm">
+    <h2 id="unityTitle">Import from Unity Catalog</h2>
+    <p class="muted small" style="margin-top:0">Reads table and column names, types and comments. No data is read, and you only see what your Databricks access allows.</p>
+    <label for="unityCatalog">Catalog</label><select id="unityCatalog"></select>
+    <div id="unitySchemas" style="margin-top:12px"></div>
+    <fieldset class="checks hide" id="unityMode" style="margin-top:12px"><legend class="small"><b>The metadata this project already has</b></legend>
+      <label class="toggle"><input type="radio" name="unityMode" value="replace" checked> Replace all of it</label>
+      <label class="toggle"><input type="radio" name="unityMode" value="keep"> Keep it, and add or update these schemas</label></fieldset>
+    <div class="small" id="unityMsg" role="status" style="margin-top:10px"></div>
+    <div class="actions" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button type="button" class="primary" id="unityGo" disabled>Import</button></div>
+  </form>
+</dialog>
 <dialog id="projectDlg" style="max-width:680px">
   <form method="dialog">
     <h2>New mapping project</h2>

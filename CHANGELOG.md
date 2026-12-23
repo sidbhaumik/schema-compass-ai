@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Unity Catalog import
+- **Import from Unity Catalog** on the source and target cards of **Project setup** reads table and column names, types and comments straight from Databricks, so there's no CSV to export. Pick a catalog and its schemas, then replace the project's metadata or add to it.
+- **Refresh** reads the same schemas again, says what changed, and lists decisions to recheck.
+- Business names, and descriptions Unity Catalog doesn't have, are kept from the metadata already in the project. If tables would disappear from the project, the app lists them and asks first.
+- It uses the warehouse and permissions of data checks (`SCHEMA_COMPASS_CHECK_WAREHOUSE`), so servers with data checks on have it already. On Databricks Apps people see only what their own access allows. Owners only; each import is recorded in the project's activity.
+
 ## 1.13.0 (2026-12-22)
 
 ### Data checks
