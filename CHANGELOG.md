@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.14.0 (2026-12-23)
 
 ### Unity Catalog import
 - **Import from Unity Catalog** on the source and target cards of **Project setup** reads table and column names, types and comments straight from Databricks, so there's no CSV to export. Pick a catalog and its schemas, then replace the project's metadata or add to it.
