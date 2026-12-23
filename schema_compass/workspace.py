@@ -275,13 +275,31 @@ class Project:
         if Path(filename).suffix.lower() not in METADATA_TYPES:
             raise ValueError("Upload metadata as .csv or .xlsx.")
         rows, report = normalize_metadata(read_table_file(filename, data), platform)
+        return self._save_metadata(side, rows, report, Path(filename).name)
+
+    def metadata_rows(self, side: str) -> list[dict]:
+        """The side's current metadata, one contract row per column."""
+        if not self.path(side).exists():
+            return []
+        with open(self.path(side), newline="", encoding="utf-8") as handle:
+            return list(csv.DictReader(handle))
+
+    def import_unity(self, side: str, rows: list[dict], label: str, selection: dict[str, list[str]]) -> dict:
+        """Save metadata read from Unity Catalog, and which schemas it came from so it can be refreshed."""
+        rows, report = normalize_metadata(rows, "DATABRICKS")
+        return self._save_metadata(side, rows, report, label, selection)
+
+    def _save_metadata(self, side: str, rows: list[dict], report: dict, label: str, selection: dict | None = None) -> dict:
         with open(self.path(side), "w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=FIELDS)
             writer.writeheader()
             writer.writerows(rows)
         self.sync(self.path(side))
-        report.update(file=Path(filename).name, uploaded_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        report.update(file=label, uploaded_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
         self.meta[f"{side}_report"] = report
+        self.meta.pop(f"{side}_unity", None)  # an uploaded file has nothing to refresh from
+        if selection:
+            self.meta[f"{side}_unity"] = selection
         self.save_meta()
         self.invalidate()
         return report

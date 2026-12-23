@@ -130,6 +130,7 @@ class RateLimiter:
         "bulk": (30, 3600),
         "write": (600, 3600),
         "check": (60, 3600),  # each data check runs a query on a SQL warehouse
+        "browse": (300, 3600),  # listing catalogs and schemas
     }
 
     def __init__(self, limits: dict | None = None):

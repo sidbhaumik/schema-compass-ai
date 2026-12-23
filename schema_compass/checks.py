@@ -109,20 +109,20 @@ class CheckError(RuntimeError):
     """A check that couldn't run, with a message for the person who started it."""
 
 
-def _reason(error: Exception) -> str:
+def _reason(error: Exception, what: str = "check") -> str:
     """What to tell the person when Databricks refused the request, without the SDK's own text."""
     from databricks.sdk.errors import NotFound, PermissionDenied, Unauthenticated
     if isinstance(error, PermissionDenied):
-        return "Databricks refused the check: it needs Can use on the SQL warehouse, and the sql scope on the app."
+        return f"Databricks refused the {what}: it needs Can use on the SQL warehouse, and the sql scope on the app."
     if isinstance(error, Unauthenticated):
         return "Databricks didn't accept the sign-in. Reload the page and try again."
     if isinstance(error, NotFound):
-        return "The SQL warehouse for data checks wasn't found. Ask an administrator to check its ID."
-    return "The check couldn't reach the SQL warehouse. The server log has the details."
+        return "The SQL warehouse wasn't found. Ask an administrator to check its ID."
+    return f"The {what} couldn't reach the SQL warehouse. The server log has the details."
 
 
 class DatabricksRunner:
-    """Runs a check query on a SQL warehouse with the Statement Execution API and returns its one row."""
+    """Runs the app's queries on a SQL warehouse with the Statement Execution API."""
 
     def __init__(self, config: CheckConfig):
         self.config = config
@@ -132,34 +132,48 @@ class DatabricksRunner:
         if token:  # the signed-in person's token, from Databricks Apps user authorization
             host = os.environ.get("DATABRICKS_HOST")
             if not host:
-                raise CheckError("DATABRICKS_HOST isn't set, so the check can't run as you.")
+                raise CheckError("DATABRICKS_HOST isn't set, so this can't run as you.")
             return WorkspaceClient(host=host, token=token, auth_type="pat")
         return WorkspaceClient()
 
     def run(self, sql: str, token: str | None = None) -> dict:
+        """The one row a check query returns."""
+        rows = self.query(sql, token, max_rows=1)
+        return rows[0] if rows else {}
+
+    def query(self, sql: str, token: str | None = None, max_rows: int = 10_000, what: str = "check") -> list[dict]:
+        """Every row, or a CheckError if there are more than max_rows (or more than Databricks returns inline)."""
         from databricks.sdk.service.sql import ExecuteStatementRequestOnWaitTimeout, StatementState
         try:
             client = self.client(token)
             response = client.statement_execution.execute_statement(
                 statement=sql, warehouse_id=self.config.warehouse_id, wait_timeout="30s",
-                on_wait_timeout=ExecuteStatementRequestOnWaitTimeout.CONTINUE, row_limit=1)
+                on_wait_timeout=ExecuteStatementRequestOnWaitTimeout.CONTINUE, row_limit=max_rows)
             deadline = time.monotonic() + self.config.timeout
             pending = (StatementState.PENDING, StatementState.RUNNING)
             while response.status and response.status.state in pending:
                 if time.monotonic() > deadline:
                     client.statement_execution.cancel_execution(response.statement_id)
-                    raise CheckError(f"The check took longer than {self.config.timeout} seconds and was cancelled.")
+                    raise CheckError(f"The {what} took longer than {self.config.timeout} seconds and was cancelled.")
                 time.sleep(2)
                 response = client.statement_execution.get_statement(response.statement_id)
+            result, values = response.result, []
+            while result is not None and response.status and response.status.state == StatementState.SUCCEEDED:
+                values += result.data_array or []
+                if result.next_chunk_index is None:
+                    break
+                result = client.statement_execution.get_statement_result_chunk_n(
+                    response.statement_id, result.next_chunk_index)
         except CheckError:
             raise
         except Exception as error:  # SDK messages can name the host and profile, so they go to the server log
-            log.warning("Data check request failed: %s: %s", type(error).__name__, error)
-            raise CheckError(_reason(error)) from None
+            log.warning("Data %s request failed: %s: %s", what, type(error).__name__, error)
+            raise CheckError(_reason(error, what)) from None
         state = response.status.state if response.status else None
         if state != StatementState.SUCCEEDED:
             message = response.status.error.message if response.status and response.status.error else state
-            raise CheckError(f"The check failed in the warehouse: {message}")
+            raise CheckError(f"The {what} failed in the warehouse: {message}")
+        if response.manifest.truncated:
+            raise CheckError("That's more than one request can return. Choose fewer schemas.")
         names = [c.name for c in response.manifest.schema.columns]
-        rows = (response.result.data_array if response.result else None) or [[]]
-        return dict(zip(names, rows[0]))
+        return [dict(zip(names, row)) for row in values]

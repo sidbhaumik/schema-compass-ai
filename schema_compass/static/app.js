@@ -953,6 +953,7 @@ $("#templateLink").addEventListener("click", e => {
 });
 
 /* ---------------- setup ---------------- */
+const unityNames = saved => Object.entries(saved).flatMap(([c, schemas]) => schemas.map(s => `${c}.${s}`)).join(", ");
 function metaCard(side, n, title, blurb) {
   const p = S.project || {}, rep = p[`${side}_report`];
   return `<h2><span class="step-n ${rep ? "done" : ""}">${n}</span>${title}</h2><p class="muted small" style="margin-top:0">${blurb}</p>
@@ -961,6 +962,7 @@ function metaCard(side, n, title, blurb) {
       ${rep.tips?.length ? `<ul class="tips">${rep.tips.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}` : ""}
     ${!can("owner") ? `<p class="muted small">Only project owners can replace metadata.</p>` : `<div class="row" style="margin-top:12px"><label for="${side}Platform" class="hide">Platform</label><select id="${side}Platform" style="width:auto"><option value="SNOWFLAKE">Snowflake</option><option value="DATABRICKS">Databricks</option></select><span class="muted small">default platform</span></div>
     <div class="drop" data-side="${side}">${rep ? "Replace: drop" : "Drop"} a CSV or Excel file here or <label for="${side}File" style="display:inline;color:var(--accent);cursor:pointer;font-size:inherit">browse</label><input type="file" id="${side}File" accept=".csv,.xlsx" class="hide"></div>
+    ${S.config.unity_import ? `<div class="row" style="margin-top:10px"><button class="sm" data-unity="${side}">Import from Unity Catalog…</button>${p[`${side}_unity`] ? `<button class="sm" data-unity-refresh="${side}" title="Read the same schemas again: ${esc(unityNames(p[`${side}_unity`]))}">Refresh</button>` : ""}</div>` : ""}
     <div class="small" id="${side}Msg"></div>`}`;
 }
 function renderSetup() {
@@ -1080,10 +1082,82 @@ async function uploadMeta(side, file) {
   const fd = new FormData(); fd.append("file", file); fd.append("platform", $(`#${side}Platform`).value);
   try {
     const r = await api(P(`/metadata/${side}`), { method: "POST", body: fd }); S.project = await api(P("")); renderSetup(); toast(`Loaded ${plural(r.tables, "table")} and ${plural(r.columns, "column")}.`);
-    if (r.stale_decisions) $(`#${side}Msg`).innerHTML = `<div class="warnbox"><b>${plural(r.stale_decisions, "recorded decision")} may be out of date.</b> Columns were dropped or renamed, or data types changed. <a href="#reviews">Recheck them on the Decisions page</a>.</div>`;
+    showStale(side, r);
   }
   catch (err) { $(`#${side}Msg`).innerHTML = `<span class="err">${esc(err.message)}</span>`; }
 }
+function showStale(side, r) {
+  if (r.stale_decisions) $(`#${side}Msg`).insertAdjacentHTML("beforeend", `<div class="warnbox"><b>${plural(r.stale_decisions, "recorded decision")} may be out of date.</b> Columns were dropped or renamed, or data types changed. <a href="#reviews">Recheck them on the Decisions page</a>.</div>`);
+}
+
+/* ---------------- Unity Catalog import ---------------- */
+const changeText = c => [[c.added_tables, "new table"], [c.removed, "table", "removed"], [c.added_columns, "new column"], [c.removed_columns, "column", "removed"], [c.retyped_columns, "column", "with a new type"]]
+  .filter(([n]) => n).map(([n, w, after]) => plural(n, w) + (after ? ` ${after}` : "")).join(", ") || "nothing changed";
+async function unityPost(side, body) {
+  // Returns null when the person decides not to remove tables.
+  const send = confirm => api(P(`/unity/${side}`), { method: "POST", body: JSON.stringify({ ...body, confirm }) });
+  let r = await send(false);
+  if (r.needs_confirmation) {
+    const c = r.changes, more = c.removed - c.removed_tables.length;
+    if (!confirm(`${plural(c.removed, "table")} in this project won't be in it afterwards:\n\n${c.removed_tables.join("\n")}${more > 0 ? `\n…and ${more} more` : ""}\n\nDecisions already made are kept and marked to recheck. Continue?`)) return null;
+    r = await send(true);
+  }
+  S.project = await api(P("")); renderSetup();
+  $(`#${side}Msg`).innerHTML = `<p class="small" style="margin:8px 0 0">${body.refresh ? "Refreshed" : "Imported"}: ${esc(changeText(r.changes))}.</p>`
+    + (r.skipped ? `<div class="warnbox"><b>${plural(r.skipped, "table")} skipped.</b> Databricks lists no columns for ${r.skipped === 1 ? "it" : "them"}: <span class="mono">${esc(r.skipped_tables.join(", "))}</span>${r.skipped > r.skipped_tables.length ? " and more" : ""}. To include ${r.skipped === 1 ? "it" : "them"}, upload the columns in a file.</div>` : "");
+  showStale(side, r);
+  return r;
+}
+async function openUnity(side) {
+  const dlg = $("#unityDlg"), msg = $("#unityMsg"), select = $("#unityCatalog");
+  S.unitySide = side;
+  $("#unityTitle").textContent = `Import ${side} metadata from Unity Catalog`;
+  $("#unityMode").classList.toggle("hide", !S.project[`${side}_ready`]);
+  $("#unityForm").querySelector(`[name=unityMode][value=${S.project[`${side}_unity`] ? "keep" : "replace"}]`).checked = true;
+  select.innerHTML = ""; select.disabled = true; $("#unitySchemas").innerHTML = ""; $("#unityGo").disabled = true;
+  msg.textContent = "Loading catalogs… The SQL warehouse may need a moment to start.";
+  if (!dlg.open) dlg.showModal();
+  try {
+    const { catalogs } = await api(P("/unity/catalogs"));
+    msg.textContent = catalogs.length ? "" : "You don't have access to any catalogs.";
+    select.innerHTML = `<option value="">Choose a catalog</option>` + catalogs.map(c => `<option>${esc(c)}</option>`).join("");
+    select.disabled = !catalogs.length;
+  } catch (err) { msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+}
+const unityPicked = () => [...document.querySelectorAll("#unitySchemas [data-schema]:checked")].map(c => c.value);
+function unityCount() { const n = unityPicked().length; $("#unityGo").disabled = !n; $("#unityGo").textContent = n ? `Import ${plural(n, "schema")}` : "Import"; }
+$("#unityCatalog").addEventListener("change", async e => {
+  const catalog = e.target.value, box = $("#unitySchemas"), msg = $("#unityMsg");
+  box.innerHTML = ""; unityCount(); if (!catalog) return;
+  msg.textContent = "Loading schemas…";
+  try {
+    const { schemas } = await api(P(`/unity/schemas?catalog=${encodeURIComponent(catalog)}`));
+    if ($("#unityCatalog").value !== catalog) return;  // another catalog was chosen meanwhile
+    msg.textContent = schemas.length ? "" : "No schemas with tables you can see in this catalog.";
+    const saved = S.project[`${S.unitySide}_unity`]?.[catalog] || [];
+    box.innerHTML = schemas.length ? `<div class="small"><b>Schemas</b></div><div class="unity-list">${schemas.map(s => `<label class="toggle"><input type="checkbox" data-schema value="${esc(s.name)}" ${saved.includes(s.name) ? "checked" : ""}> <span class="mono">${esc(s.name)}</span> <span class="muted small">${plural(s.tables, "table")}</span></label>`).join("")}</div>` : "";
+    unityCount();
+  } catch (err) { if ($("#unityCatalog").value === catalog) msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+});
+$("#unitySchemas").addEventListener("change", unityCount);
+$("#unityGo").addEventListener("click", async () => {
+  const msg = $("#unityMsg"), go = $("#unityGo"), project = S.pid;
+  const keep = !$("#unityMode").classList.contains("hide") && $("#unityForm").querySelector("[name=unityMode]:checked").value === "keep";
+  go.disabled = true; msg.textContent = "Importing…";
+  try {
+    const r = await unityPost(S.unitySide, { catalog: $("#unityCatalog").value, schemas: unityPicked(), keep_others: keep });
+    msg.textContent = "";
+    if (r && S.pid === project) { $("#unityDlg").close(); toast(`Imported. The project has ${plural(r.tables, "table")} and ${plural(r.columns, "column")} on this side.`); }
+  } catch (err) { msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  unityCount();
+});
+document.addEventListener("click", async e => {
+  const open = e.target.closest("[data-unity]"); if (open) { openUnity(open.dataset.unity); return; }
+  const again = e.target.closest("[data-unity-refresh]"); if (!again) return;
+  const side = again.dataset.unityRefresh; again.disabled = true; again.textContent = "Refreshing…";
+  try { if (!await unityPost(side, { refresh: true })) renderSetup(); }
+  catch (err) { renderSetup(); $(`#${side}Msg`).innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+});
 function profileCard() {
   const p = S.project, owner = can("owner");
   const side = (s, label) => {

@@ -129,7 +129,9 @@ Select **New** and name it, for example "Warehouse consolidation wave 2". A proj
 
 ### 2. Export metadata from each platform
 
-You need two files with one row per column: the **source** (where data comes from) and the **target** (what you're building). Export them from the information schema and download the results as CSV:
+**On Databricks?** If an administrator has [turned it on](docs/configuration.md#unity-catalog-import), skip the export for tables in Unity Catalog: in **Project setup**, select **Import from Unity Catalog…**, pick a catalog and its schemas, and later select **Refresh** to pick up changes.
+
+Otherwise you need two files with one row per column: the **source** (where data comes from) and the **target** (what you're building). Export them from the information schema and download the results as CSV:
 
 <details>
 <summary><b>Snowflake</b>: replace <code>MY_DB</code></summary>

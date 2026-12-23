@@ -17,7 +17,7 @@ Every setting for the server (`python -m schema_compass.cli serve`, the Docker i
 | Email notifications | | `SCHEMA_COMPASS_SMTP_HOST`, `SCHEMA_COMPASS_SMTP_FROM`, and optionally `SCHEMA_COMPASS_SMTP_PORT`, `SCHEMA_COMPASS_SMTP_USER`, `SCHEMA_COMPASS_SMTP_PASSWORD`, `SCHEMA_COMPASS_SMTP_SECURITY` (`starttls`, `ssl` or `none`) | off; port 587 with `starttls` (465 with `ssl`) |
 | Links in notifications | | `SCHEMA_COMPASS_PUBLIC_URL` (the address people open the app at) | taken from the request (`X-Forwarded-Host` behind a proxy) |
 | Extra webhook hosts | | `SCHEMA_COMPASS_WEBHOOK_HOSTS` (comma-separated; `*.` wildcards allowed) | Slack and Microsoft Teams only |
-| Data checks | | `SCHEMA_COMPASS_CHECK_WAREHOUSE` (a Databricks SQL warehouse ID), `SCHEMA_COMPASS_CHECK_AUTH` (`user` or `app`), `SCHEMA_COMPASS_CHECK_TIMEOUT` (seconds, up to 600) | off; `user`; 120 |
+| Data checks and Unity Catalog import | | `SCHEMA_COMPASS_CHECK_WAREHOUSE` (a Databricks SQL warehouse ID), `SCHEMA_COMPASS_CHECK_AUTH` (`user` or `app`), `SCHEMA_COMPASS_CHECK_TIMEOUT` (seconds, up to 600) | off; `user`; 120 |
 
 ## Notifications
 
@@ -38,6 +38,18 @@ Anyone with a webhook URL can post to its channel. Only owners can see or change
 - **Where:** Databricks tables only, on the SQL warehouse named in `SCHEMA_COMPASS_CHECK_WAREHOUSE`. For Snowflake tables, use the checks in Draft SQL or the dbt export.
 - **Who:** reviewers and owners. Each run is recorded in the project's activity, and `SCHEMA_COMPASS_CHECK_TIMEOUT` cancels a run that takes too long.
 - **Whose access:** with `SCHEMA_COMPASS_CHECK_AUTH=user` (the default), on Databricks Apps a check runs as the person who started it, using the token Databricks passes when the app has [user authorization](deploy.md#databricks-apps) with the `sql` scope. They only get counts for tables they can already query. With `app`, checks run with the server's own credentials (the app's service principal, or the Databricks CLI profile or environment variables when you run it yourself), so anyone with the reviewer role gets counts for any table those credentials can read. In single-user mode the server's credentials are always used.
+
+## Unity Catalog import
+
+Naming a warehouse in `SCHEMA_COMPASS_CHECK_WAREHOUSE` also turns on **Import from Unity Catalog…** on the source and target cards in **Project setup**. A project owner picks a catalog and one or more schemas, and the app loads their tables and columns.
+
+- **What is read:** names, data types and comments from the catalog's `information_schema`. No table is read.
+- **Whose access:** the same as for [data checks](#data-checks). With `SCHEMA_COMPASS_CHECK_AUTH=user`, people see only the catalogs, schemas and tables their own Databricks access allows. With `app`, every project owner sees what the server's credentials can see.
+- **Replace or add:** an import can replace the side's metadata, or keep it and add or update only the chosen schemas. Use the second for several catalogs, or for a target that is partly in Snowflake.
+- **Refresh** reads the schemas imported so far again and leaves other tables alone. Uploading a file replaces the metadata and ends refreshing.
+- **Tables without columns:** Databricks lists no columns for some tables in shared and sample catalogs. Those are skipped, and the app names them.
+- **What is kept:** Unity Catalog has no business names, so those stay from the metadata already in the project, as do descriptions for tables and columns without a comment.
+- **Before tables disappear:** if an import or refresh would remove tables from the project, for example because someone with less access runs it, the app lists them and asks first. Decisions are never deleted; the ones affected are listed to recheck.
 
 ## AI review
 
