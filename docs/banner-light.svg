@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 336" role="img" aria-labelledby="t d">
+<title id="t">Schema Compass</title>
+<desc id="d">A compass needle finds the source column for each target field: CRT_DT feeds SIGNUP_DATE, 97% confidence; OPT_IN_FLG feeds MARKETING_OPT_IN, 95% confidence; EML_ADDR feeds EMAIL_ADDRESS, 96% confidence; DOB feeds DATE_OF_BIRTH, 97% confidence; LYLTY_TIER_CD feeds LOYALTY_TIER, 97% confidence.</desc>
+<style>
+text{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#14201b}
+.word{font-size:37px;font-weight:750;letter-spacing:-.8px;text-anchor:middle}
+.side{font-size:17px;fill:#5b6b65}
+.name,.table{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:18px}
+.table{font-size:17px;font-weight:600}
+.card{fill:#ffffff;stroke:#d3ddd9;stroke-width:1.5}
+.rule{stroke:#d3ddd9;stroke-width:1.5}
+.lit{fill:#e1f1eb}
+.dot,.disc{fill:#0f6b55}
+.thread{fill:none;stroke:#0f6b55;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:1}
+.score{font-size:18px;font-weight:700;fill:#0f6b55;text-anchor:end;transform-box:fill-box;transform-origin:center}
+.open{font-size:18px;fill:#5b6b65;text-anchor:middle;opacity:0}
+.ticks{stroke:#5b6b65;stroke-width:2;stroke-linecap:round}
+.needle{transform-origin:500px 193px;transform:rotate(-90.0deg);fill:#ffffff}
+@media (prefers-reduced-motion:no-preference){
+.a{animation:16s ease-in-out infinite}
+.needle{animation:needle 16s ease-in-out infinite}
+@keyframes ask0{0.00%{opacity:0}5.00%{opacity:0}6.56%{opacity:1}19.37%{opacity:1}21.25%{opacity:0}80.00%{opacity:0}82.50%{opacity:1}95.00%{opacity:1}100.00%{opacity:0}}
+@keyframes hit0{0.00%{opacity:0}11.56%{opacity:0}13.12%{opacity:1}19.37%{opacity:1}21.25%{opacity:0}80.00%{opacity:0}82.50%{opacity:1}95.00%{opacity:1}100.00%{opacity:0}}
+@keyframes draw0{0.00%{stroke-dashoffset:1;opacity:0}12.19%{stroke-dashoffset:1;opacity:0}12.25%{stroke-dashoffset:1;opacity:1}16.88%{stroke-dashoffset:0;opacity:1}19.37%{stroke-dashoffset:0;opacity:1}21.25%{stroke-dashoffset:0;opacity:.28}80.00%{stroke-dashoffset:0;opacity:.28}82.50%{stroke-dashoffset:0;opacity:1}95.00%{stroke-dashoffset:0;opacity:1}100.00%{stroke-dashoffset:0;opacity:0}}
+@keyframes score0{0.00%{opacity:0;transform:scale(.6)}16.25%{opacity:0;transform:scale(.6)}17.50%{opacity:1;transform:scale(1.08)}18.44%{opacity:1;transform:scale(1)}95.00%{opacity:1;transform:scale(1)}100.00%{opacity:0;transform:scale(1)}}
+@keyframes open0{0.00%{opacity:1}15.94%{opacity:1}16.88%{opacity:0}95.00%{opacity:0}100.00%{opacity:1}}
+.ask0{animation-name:ask0}
+.hit0{animation-name:hit0}
+.draw0{animation-name:draw0}
+.score0{animation-name:score0}
+.open0{animation-name:open0}
+@keyframes ask1{0.00%{opacity:0}19.37%{opacity:0}20.94%{opacity:1}33.75%{opacity:1}35.62%{opacity:0}80.00%{opacity:0}82.50%{opacity:1}95.00%{opacity:1}100.00%{opacity:0}}
+@keyframes hit1{0.00%{opacity:0}25.94%{opacity:0}27.50%{opacity:1}33.75%{opacity:1}35.62%{opacity:0}80.00%{opacity:0}82.50%{opacity:1}95.00%{opacity:1}100.00%{opacity:0}}
+@keyframes draw1{0.00%{stroke-dashoffset:1;opacity:0}26.56%{stroke-dashoffset:1;opacity:0}26.62%{stroke-dashoffset:1;opacity:1}31.25%{stroke-dashoffset:0;opacity:1}33.75%{stroke-dashoffset:0;opacity:1}35.62%{stroke-dashoffset:0;opacity:.28}80.00%{stroke-dashoffset:0;opacity:.28}82.50%{stroke-dashoffset:0;opacity:1}95.00%{stroke-dashoffset:0;opacity:1}100.00%{stroke-dashoffset:0;opacity:0}}
+@keyframes score1{0.00%{opacity:0;transform:scale(.6)}30.63%{opacity:0;transform:scale(.6)}31.87%{opacity:1;transform:scale(1.08)}32.81%{opacity:1;transform:scale(1)}95.00%{opacity:1;transform:scale(1)}100.00%{opacity:0;transform:scale(1)}}
+@keyframes open1{0.00%{opacity:1}30.31%{opacity:1}31.25%{opacity:0}95.00%{opacity:0}100.00%{opacity:1}}
+.ask1{animation-name:ask1}
+.hit1{animation-name:hit1}
+.draw1{animation-name:draw1}
+.score1{animation-name:score1}
+.open1{animation-name:open1}
+@keyframes ask2{0.00%{opacity:0}33.75%{opacity:0}35.31%{opacity:1}48.12%{opacity:1}50.00%{opacity:0}80.00%{opacity:0}82.50%{opacity:1}95.00%{opacity:1}100.00%{opacity:0}}
+@keyframes hit2{0.00%{opacity:0}40.31%{opacity:0}41.87%{opacity:1}48.12%{opacity:1}50.00%{opacity:0}80.00%{opacity:0}82.50%{opacity:1}95.00%{opacity:1}100.00%{opacity:0}}
+@keyframes draw2{0.00%{stroke-dashoffset:1;opacity:0}40.94%{stroke-dashoffset:1;opacity:0}41.00%{stroke-dashoffset:1;opacity:1}45.62%{stroke-dashoffset:0;opacity:1}48.12%{stroke-dashoffset:0;opacity:1}50.00%{stroke-dashoffset:0;opacity:.28}80.00%{stroke-dashoffset:0;opacity:.28}82.50%{stroke-dashoffset:0;opacity:1}95.00%{stroke-dashoffset:0;opacity:1}100.00%{stroke-dashoffset:0;opacity:0}}
+@keyframes score2{0.00%{opacity:0;transform:scale(.6)}45.00%{opacity:0;transform:scale(.6)}46.25%{opacity:1;transform:scale(1.08)}47.19%{opacity:1;transform:scale(1)}95.00%{opacity:1;transform:scale(1)}100.00%{opacity:0;transform:scale(1)}}
+@keyframes open2{0.00%{opacity:1}44.69%{opacity:1}45.62%{opacity:0}95.00%{opacity:0}100.00%{opacity:1}}
+.ask2{animation-name:ask2}
+.hit2{animation-name:hit2}
+.draw2{animation-name:draw2}
+.score2{animation-name:score2}
+.open2{animation-name:open2}
+@keyframes ask3{0.00%{opacity:0}48.12%{opacity:0}49.69%{opacity:1}62.50%{opacity:1}64.38%{opacity:0}80.00%{opacity:0}82.50%{opacity:1}95.00%{opacity:1}100.00%{opacity:0}}
+@keyframes hit3{0.00%{opacity:0}54.69%{opacity:0}56.25%{opacity:1}62.50%{opacity:1}64.38%{opacity:0}80.00%{opacity:0}82.50%{opacity:1}95.00%{opacity:1}100.00%{opacity:0}}
+@keyframes draw3{0.00%{stroke-dashoffset:1;opacity:0}55.31%{stroke-dashoffset:1;opacity:0}55.38%{stroke-dashoffset:1;opacity:1}60.00%{stroke-dashoffset:0;opacity:1}62.50%{stroke-dashoffset:0;opacity:1}64.38%{stroke-dashoffset:0;opacity:.28}80.00%{stroke-dashoffset:0;opacity:.28}82.50%{stroke-dashoffset:0;opacity:1}95.00%{stroke-dashoffset:0;opacity:1}100.00%{stroke-dashoffset:0;opacity:0}}
+@keyframes score3{0.00%{opacity:0;transform:scale(.6)}59.38%{opacity:0;transform:scale(.6)}60.62%{opacity:1;transform:scale(1.08)}61.56%{opacity:1;transform:scale(1)}95.00%{opacity:1;transform:scale(1)}100.00%{opacity:0;transform:scale(1)}}
+@keyframes open3{0.00%{opacity:1}59.06%{opacity:1}60.00%{opacity:0}95.00%{opacity:0}100.00%{opacity:1}}
+.ask3{animation-name:ask3}
+.hit3{animation-name:hit3}
+.draw3{animation-name:draw3}
+.score3{animation-name:score3}
+.open3{animation-name:open3}
+@keyframes ask4{0.00%{opacity:0}62.50%{opacity:0}64.06%{opacity:1}76.88%{opacity:1}78.75%{opacity:0}80.00%{opacity:0}82.50%{opacity:1}95.00%{opacity:1}100.00%{opacity:0}}
+@keyframes hit4{0.00%{opacity:0}69.06%{opacity:0}70.62%{opacity:1}76.88%{opacity:1}78.75%{opacity:0}80.00%{opacity:0}82.50%{opacity:1}95.00%{opacity:1}100.00%{opacity:0}}
+@keyframes draw4{0.00%{stroke-dashoffset:1;opacity:0}69.69%{stroke-dashoffset:1;opacity:0}69.75%{stroke-dashoffset:1;opacity:1}74.38%{stroke-dashoffset:0;opacity:1}76.88%{stroke-dashoffset:0;opacity:1}78.75%{stroke-dashoffset:0;opacity:.28}80.00%{stroke-dashoffset:0;opacity:.28}82.50%{stroke-dashoffset:0;opacity:1}95.00%{stroke-dashoffset:0;opacity:1}100.00%{stroke-dashoffset:0;opacity:0}}
+@keyframes score4{0.00%{opacity:0;transform:scale(.6)}73.75%{opacity:0;transform:scale(.6)}75.00%{opacity:1;transform:scale(1.08)}75.94%{opacity:1;transform:scale(1)}95.00%{opacity:1;transform:scale(1)}100.00%{opacity:0;transform:scale(1)}}
+@keyframes open4{0.00%{opacity:1}73.44%{opacity:1}74.38%{opacity:0}95.00%{opacity:0}100.00%{opacity:1}}
+.ask4{animation-name:ask4}
+.hit4{animation-name:hit4}
+.draw4{animation-name:draw4}
+.score4{animation-name:score4}
+.open4{animation-name:open4}
+@keyframes needle{0.00%{transform:rotate(0deg)}5.00%{transform:rotate(0deg)}5.94%{transform:rotate(0.0deg)}9.38%{transform:rotate(-117.3deg)}10.94%{transform:rotate(-99.3deg)}12.19%{transform:rotate(-104.3deg)}20.31%{transform:rotate(-104.3deg)}23.75%{transform:rotate(-130.1deg)}25.31%{transform:rotate(-112.1deg)}26.56%{transform:rotate(-117.1deg)}34.69%{transform:rotate(-117.1deg)}38.12%{transform:rotate(-49.9deg)}39.69%{transform:rotate(-67.9deg)}40.94%{transform:rotate(-62.9deg)}49.06%{transform:rotate(-62.9deg)}52.50%{transform:rotate(-88.7deg)}54.06%{transform:rotate(-70.7deg)}55.31%{transform:rotate(-75.7deg)}63.44%{transform:rotate(-75.7deg)}66.88%{transform:rotate(-103.0deg)}68.44%{transform:rotate(-85.0deg)}69.69%{transform:rotate(-90.0deg)}95.00%{transform:rotate(-90.0deg)}100.00%{transform:rotate(0deg)}}
+}
+</style>
+<rect class="card" x="20" y="24" width="300" height="292" rx="14"/><rect class="card" x="680" y="24" width="300" height="292" rx="14"/>
+<text x="44" y="56"><tspan class="side">Source</tspan><tspan class="table" dx="10">CUST_MSTR</tspan></text>
+<text x="704" y="56"><tspan class="side">Target</tspan><tspan class="table" dx="10">CUSTOMER_PROFILE</tspan></text>
+<path class="rule" d="M20 74h300M680 74h300"/>
+<path class="thread a draw0" pathLength="1" d="M320 239C410 239 400 193 500 193S590 101 680 101"/><path class="thread a draw1" pathLength="1" d="M320 285C410 285 400 193 500 193S590 147 680 147"/><path class="thread a draw2" pathLength="1" d="M320 101C410 101 400 193 500 193S590 193 680 193"/><path class="thread a draw3" pathLength="1" d="M320 147C410 147 400 193 500 193S590 239 680 239"/><path class="thread a draw4" pathLength="1" d="M320 193C410 193 400 193 500 193S590 285 680 285"/>
+<rect class="lit a hit0" x="28" y="220" width="284" height="38" rx="8"/><circle class="dot a hit0" cx="320" cy="239" r="5"/><rect class="lit a ask0" x="688" y="82" width="284" height="38" rx="8"/><circle class="dot a ask0" cx="680" cy="101" r="5"/><text class="open a open0" x="940" y="107">?</text><text class="score a score0" x="960" y="107">97%</text><rect class="lit a hit1" x="28" y="266" width="284" height="38" rx="8"/><circle class="dot a hit1" cx="320" cy="285" r="5"/><rect class="lit a ask1" x="688" y="128" width="284" height="38" rx="8"/><circle class="dot a ask1" cx="680" cy="147" r="5"/><text class="open a open1" x="940" y="153">?</text><text class="score a score1" x="960" y="153">95%</text><rect class="lit a hit2" x="28" y="82" width="284" height="38" rx="8"/><circle class="dot a hit2" cx="320" cy="101" r="5"/><rect class="lit a ask2" x="688" y="174" width="284" height="38" rx="8"/><circle class="dot a ask2" cx="680" cy="193" r="5"/><text class="open a open2" x="940" y="199">?</text><text class="score a score2" x="960" y="199">96%</text><rect class="lit a hit3" x="28" y="128" width="284" height="38" rx="8"/><circle class="dot a hit3" cx="320" cy="147" r="5"/><rect class="lit a ask3" x="688" y="220" width="284" height="38" rx="8"/><circle class="dot a ask3" cx="680" cy="239" r="5"/><text class="open a open3" x="940" y="245">?</text><text class="score a score3" x="960" y="245">97%</text><rect class="lit a hit4" x="28" y="174" width="284" height="38" rx="8"/><circle class="dot a hit4" cx="320" cy="193" r="5"/><rect class="lit a ask4" x="688" y="266" width="284" height="38" rx="8"/><circle class="dot a ask4" cx="680" cy="285" r="5"/><text class="open a open4" x="940" y="291">?</text><text class="score a score4" x="960" y="291">97%</text>
+<text class="name" x="44" y="107">EML_ADDR</text><text class="name" x="44" y="153">DOB</text><text class="name" x="44" y="199">LYLTY_TIER_CD</text><text class="name" x="44" y="245">CRT_DT</text><text class="name" x="44" y="291">OPT_IN_FLG</text><text class="name" x="704" y="107">SIGNUP_DATE</text><text class="name" x="704" y="153">MARKETING_OPT_IN</text><text class="name" x="704" y="199">EMAIL_ADDRESS</text><text class="name" x="704" y="245">DATE_OF_BIRTH</text><text class="name" x="704" y="291">LOYALTY_TIER</text>
+<text class="word" x="500" y="68">Schema Compass</text>
+<g class="ticks"><path d="M500 113v10" transform="rotate(0 500 193)"/><path d="M500 113v5" transform="rotate(15 500 193)"/><path d="M500 113v5" transform="rotate(30 500 193)"/><path d="M500 113v5" transform="rotate(45 500 193)"/><path d="M500 113v5" transform="rotate(60 500 193)"/><path d="M500 113v5" transform="rotate(120 500 193)"/><path d="M500 113v5" transform="rotate(135 500 193)"/><path d="M500 113v5" transform="rotate(150 500 193)"/><path d="M500 113v5" transform="rotate(165 500 193)"/><path d="M500 113v10" transform="rotate(180 500 193)"/><path d="M500 113v5" transform="rotate(195 500 193)"/><path d="M500 113v5" transform="rotate(210 500 193)"/><path d="M500 113v5" transform="rotate(225 500 193)"/><path d="M500 113v5" transform="rotate(240 500 193)"/><path d="M500 113v5" transform="rotate(300 500 193)"/><path d="M500 113v5" transform="rotate(315 500 193)"/><path d="M500 113v5" transform="rotate(330 500 193)"/><path d="M500 113v5" transform="rotate(345 500 193)"/></g>
+<circle class="disc" cx="500" cy="193" r="62"/>
+<g class="needle"><path d="M500 147l17 46h-34z"/><path d="M500 239l17-46h-34z" opacity=".45"/></g>
+</svg>

@@ -1,4 +1,9 @@
-# Schema Compass
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.svg">
+    <img src="docs/banner-light.svg" width="100%" alt="Schema Compass: a compass needle swings to the source column for each target field and draws a line between them">
+  </picture>
+</h1>
 
 **Find the right source table and column for every field of a target data product, with a confidence score, a plain-language recommendation, and the evidence behind it.**
 
