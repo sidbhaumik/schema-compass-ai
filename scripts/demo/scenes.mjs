@@ -251,6 +251,26 @@ export const SCENES = [
     },
   },
   {
+    id: "checks", title: "Data checks",
+    narration: "Once engineers have loaded the table in Databricks, check it from the same page. Run checks counts how many rows break each quality rule, and whether the key repeats. In this made-up data, two hundred and twelve refunds are above the ten thousand limit, and every other rule passes. Only counts come back, never rows, and you can see the exact query it runs.",
+    async run(s) {
+      await s.go("/");
+      await nav(s, "reviews");
+      await s.click(`[data-progress="${RETURNS}"]`);
+      await s.wait(1200);
+      await s.scroll("#checksBox", "center");
+      await s.shot("After the load: run the quality rules on the loaded table", { highlight: ["#checksBox [data-run-checks]"], weight: 1.1 });
+      await s.click("#checksBox [data-run-checks]");
+      await s.wait(3500);  // the result, once its toast has gone
+      await s.eval(`document.querySelectorAll("#checksBox details").forEach(d => { if (/pass/.test(d.querySelector("summary").textContent)) d.open = true; });`);
+      await s.scroll("#checksBox", "center");
+      await s.shot("212 refunds break the 10,000 limit (made-up data)", { highlight: ["#checksBox"], weight: 1.6 });
+      await s.eval(`document.querySelectorAll("#checksBox details").forEach(d => { d.open = /query/.test(d.querySelector("summary").textContent); });`);
+      await s.scroll("#checksBox", "center");
+      await s.shot("Only counts come back, and the query is there to read", { highlight: ["#checksBox pre"] });
+    },
+  },
+  {
     id: "notify", title: "Notifications",
     narration: "So nobody has to keep checking the app, a project owner can connect a Slack or Microsoft Teams channel. The channel hears when fields are assigned, discussed or signed off, and each message links straight to the field and its discussion. With a mail server set up, people also get an email when a field is assigned to them.",
     async run(s) {
