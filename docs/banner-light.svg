@@ -7,6 +7,7 @@ text{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;f
 .side{font-size:17px;fill:#5b6b65}
 .name,.table{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:18px}
 .table{font-size:17px;font-weight:600}
+.page{fill:#eff5f2;stroke:#d3ddd9;stroke-width:1.5}
 .card{fill:#ffffff;stroke:#d3ddd9;stroke-width:1.5}
 .rule{stroke:#d3ddd9;stroke-width:1.5}
 .lit{fill:#e1f1eb}
@@ -72,6 +73,7 @@ text{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;f
 @keyframes needle{0.00%{transform:rotate(0deg)}5.00%{transform:rotate(0deg)}5.94%{transform:rotate(0.0deg)}9.38%{transform:rotate(-117.3deg)}10.94%{transform:rotate(-99.3deg)}12.19%{transform:rotate(-104.3deg)}20.31%{transform:rotate(-104.3deg)}23.75%{transform:rotate(-130.1deg)}25.31%{transform:rotate(-112.1deg)}26.56%{transform:rotate(-117.1deg)}34.69%{transform:rotate(-117.1deg)}38.12%{transform:rotate(-49.9deg)}39.69%{transform:rotate(-67.9deg)}40.94%{transform:rotate(-62.9deg)}49.06%{transform:rotate(-62.9deg)}52.50%{transform:rotate(-88.7deg)}54.06%{transform:rotate(-70.7deg)}55.31%{transform:rotate(-75.7deg)}63.44%{transform:rotate(-75.7deg)}66.88%{transform:rotate(-103.0deg)}68.44%{transform:rotate(-85.0deg)}69.69%{transform:rotate(-90.0deg)}95.00%{transform:rotate(-90.0deg)}100.00%{transform:rotate(0deg)}}
 }
 </style>
+<rect class="page" x="1" y="1" width="998" height="334" rx="18"/>
 <rect class="card" x="20" y="24" width="300" height="292" rx="14"/><rect class="card" x="680" y="24" width="300" height="292" rx="14"/>
 <text x="44" y="56"><tspan class="side">Source</tspan><tspan class="table" dx="10">CUST_MSTR</tspan></text>
 <text x="704" y="56"><tspan class="side">Target</tspan><tspan class="table" dx="10">CUSTOMER_PROFILE</tspan></text>

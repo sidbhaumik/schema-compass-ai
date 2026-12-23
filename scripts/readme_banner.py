@@ -4,7 +4,8 @@
 
 The pairs and scores are what the app answers for the retail-acquisition sample. If matching changes, update them.
 Everything is CSS inside the SVG because GitHub shows README images without running scripts. The resting styles are the
-finished picture, so people who ask for reduced motion see all five matches and no movement.
+finished picture, so people who ask for reduced motion see all five matches and no movement. Each banner paints its own
+background, because the version GitHub shows follows the device setting, which can differ from the page's theme.
 """
 import math
 from pathlib import Path
@@ -14,8 +15,8 @@ TARGETS = ["SIGNUP_DATE", "MARKETING_OPT_IN", "EMAIL_ADDRESS", "DATE_OF_BIRTH", 
 MATCHES = [("CRT_DT", "SIGNUP_DATE", 97), ("OPT_IN_FLG", "MARKETING_OPT_IN", 95), ("EML_ADDR", "EMAIL_ADDRESS", 96),
            ("DOB", "DATE_OF_BIRTH", 97), ("LYLTY_TIER_CD", "LOYALTY_TIER", 97)]
 THEMES = {
-    "light": dict(panel="#ffffff", line="#d3ddd9", ink="#14201b", muted="#5b6b65", accent="#0f6b55", needle="#ffffff", soft="#e1f1eb"),
-    "dark": dict(panel="#131a18", line="#2a3632", ink="#e2ebe7", muted="#98a9a2", accent="#40b893", needle="#04110c", soft="#163a2f"),
+    "light": dict(page="#eff5f2", panel="#ffffff", line="#d3ddd9", ink="#14201b", muted="#5b6b65", accent="#0f6b55", needle="#ffffff", soft="#e1f1eb"),
+    "dark": dict(page="#0b110f", panel="#131a18", line="#2a3632", ink="#e2ebe7", muted="#98a9a2", accent="#40b893", needle="#04110c", soft="#163a2f"),
 }
 LOOP, FIRST, STEP, ALL, FADE = 16.0, 0.8, 2.3, 12.5, 15.2  # seconds
 CX, CY, LEFT, RIGHT = 500, 193, 320, 680
@@ -78,6 +79,7 @@ text{{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
 .side{{font-size:17px;fill:{c["muted"]}}}
 .name,.table{{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:18px}}
 .table{{font-size:17px;font-weight:600}}
+.page{{fill:{c["page"]};stroke:{c["line"]};stroke-width:1.5}}
 .card{{fill:{c["panel"]};stroke:{c["line"]};stroke-width:1.5}}
 .rule{{stroke:{c["line"]};stroke-width:1.5}}
 .lit{{fill:{c["soft"]}}}
@@ -93,6 +95,7 @@ text{{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
 {chr(10).join(css)}
 }}
 </style>
+<rect class="page" x="1" y="1" width="998" height="334" rx="18"/>
 <rect class="card" x="20" y="24" width="300" height="292" rx="14"/><rect class="card" x="680" y="24" width="300" height="292" rx="14"/>
 <text x="44" y="56"><tspan class="side">Source</tspan><tspan class="table" dx="10">CUST_MSTR</tspan></text>
 <text x="704" y="56"><tspan class="side">Target</tspan><tspan class="table" dx="10">CUSTOMER_PROFILE</tspan></text>
