@@ -20,9 +20,9 @@ When teams migrate or consolidate data in Snowflake or Databricks, analysts spen
 
 ### Watch the walkthrough
 
-[![Schema Compass walkthrough video: 4 minutes 58 seconds, narrated](docs/walkthrough-video.jpg)](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.12.0/schema-compass-demo.mp4)
+[![Schema Compass walkthrough video: 5 minutes 20 seconds, narrated](docs/walkthrough-video.jpg)](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.13.0/schema-compass-demo.mp4)
 
-A narrated tour for data and business analysts (4:58). It covers finding a source and its evidence, recording decisions, bulk mapping, value mappings, data quality rules, draft load SQL and sign-off, the dbt project for engineers, notifications, and how to adapt the app to your own migration. The link downloads the [MP4](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.12.0/schema-compass-demo.mp4) (14 MB). [Subtitles](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.12.0/schema-compass-demo.srt) and [chapter times](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.12.0/schema-compass-demo-chapters.txt) are also available. To record it again after changing the app, see [`scripts/demo`](scripts/demo/README.md).
+A narrated tour for data and business analysts (5:20). It covers finding a source and its evidence, recording decisions, bulk mapping, value mappings, data quality rules, draft load SQL and sign-off, the dbt project for engineers, data checks on the loaded table, notifications, and how to adapt the app to your own migration. The link downloads the [MP4](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.13.0/schema-compass-demo.mp4) (15 MB). [Subtitles](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.13.0/schema-compass-demo.srt) and [chapter times](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.13.0/schema-compass-demo-chapters.txt) are also available. To record it again after changing the app, see [`scripts/demo`](scripts/demo/README.md).
 
 ## Contents
 
@@ -308,7 +308,7 @@ Out of the box, Schema Compass is single-user and has no sign-in, so keep it on 
 
 | Guide | Covers |
 | --- | --- |
-| [Walkthrough video](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.12.0/schema-compass-demo.mp4) | A narrated 5-minute tour of the whole workflow, from finding a source to sign-off and the dbt handover |
+| [Walkthrough video](https://github.com/sidbhaumik/schema-compass-ai/releases/download/v1.13.0/schema-compass-demo.mp4) | A narrated 5-minute tour of the whole workflow, from finding a source to sign-off, the dbt handover and data checks |
 | [Adapting it to your domain](docs/adapt-to-your-domain.md) | Measuring accuracy on your own fields, glossaries, documents, adding samples and benchmarks |
 | [How matching works](docs/how-it-works.md) | Matching signals, how documents become evidence, confidence bands, scale |
 | [Deploying for a team](docs/deploy.md) | Sign-in modes, roles, Docker, VM, Databricks Apps |

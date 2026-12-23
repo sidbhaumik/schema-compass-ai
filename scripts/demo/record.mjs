@@ -8,7 +8,8 @@
 //
 // Needs macOS (for `say`), Google Chrome, ffmpeg and the project's Python environment. Node 22 or newer
 // (built-in WebSocket and fetch). Nothing is downloaded. The app runs on a temporary, empty project folder.
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -151,10 +152,11 @@ window.__demo = {
   },
 };`;
 
+const run = promisify(execFile);
 function audioSeconds(file) {
   return Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]).toString().trim());
 }
-const ff = args => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { stdio: ["ignore", "inherit", "inherit"] });
+const ff = args => run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args]);
 const stamp = s => { const ms = Math.round(s * 1000); const h = Math.floor(ms / 3.6e6), m = Math.floor(ms / 6e4) % 60, sec = Math.floor(ms / 1000) % 60;
   return { srt: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")},${String(ms % 1000).padStart(3, "0")}`, short: `${m}:${String(sec).padStart(2, "0")}` }; };
 
@@ -175,24 +177,29 @@ function cues(text, limit = 84) {
   return out;
 }
 
-function assemble(stage, scenes) {
+async function assemble(stage, scenes) {
   const work = join(OUT, "work"); mkdirSync(work, { recursive: true });
-  const clips = [], srt = [], chapters = [];
+  const srt = [], chapters = [];
   let t = 0;
-  for (const scene of scenes) {
+  // Narrate and encode a few scenes at a time; each is independent.
+  const clip = scene => join(work, `${scene.id}.mp4`), timing = new Map(), queue = [...scenes];
+  const encode = async scene => {
     const audio = join(work, `${scene.id}.aiff`);
-    execFileSync("say", ["-v", VOICE, "-r", RATE, "-o", audio, scene.narration]);
+    await run("say", ["-v", VOICE, "-r", RATE, "-o", audio, scene.narration]);
     const speech = audioSeconds(audio), length = speech + (scene.pause ?? 0.9);
     const shots = stage.shots.filter(s => s.scene === scene.id);
     const total = shots.reduce((n, s) => n + s.weight, 0);
     const list = shots.map(s => `file '${s.file}'\nduration ${(length * s.weight / total).toFixed(3)}`).join("\n") + `\nfile '${shots.at(-1).file}'\n`;
     writeFileSync(join(work, `${scene.id}.txt`), list);
-    const clip = join(work, `${scene.id}.mp4`);
-    ff(["-f", "concat", "-safe", "0", "-i", join(work, `${scene.id}.txt`), "-i", audio,
+    await ff(["-f", "concat", "-safe", "0", "-i", join(work, `${scene.id}.txt`), "-i", audio,
         "-vf", `fps=30,scale=${VIEW.width * VIEW.scale}:${VIEW.height * VIEW.scale}:flags=lanczos,format=yuv420p,fade=t=in:st=0:d=0.25,fade=t=out:st=${(length - 0.25).toFixed(3)}:d=0.25`,
         "-af", `apad,atrim=0:${length.toFixed(3)},afade=t=in:d=0.05`, "-t", length.toFixed(3),
-        "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", clip]);
-    clips.push(clip);
+        "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", clip(scene)]);
+    timing.set(scene.id, { speech, length });
+  };
+  await Promise.all(Array.from({ length: 3 }, async () => { while (queue.length) await encode(queue.shift()); }));
+  for (const scene of scenes) {
+    const { speech, length } = timing.get(scene.id);
     const pieces = cues(scene.narration), chars = pieces.reduce((n, c) => n + c.length, 0);
     let at = t + 0.1;
     for (const piece of pieces) {
@@ -203,9 +210,9 @@ function assemble(stage, scenes) {
     chapters.push(`${stamp(t).short} ${scene.title}`);
     t += length;
   }
-  writeFileSync(join(work, "clips.txt"), clips.map(c => `file '${c}'`).join("\n") + "\n");
+  writeFileSync(join(work, "clips.txt"), scenes.map(s => `file '${clip(s)}'`).join("\n") + "\n");
   const video = join(OUT, "schema-compass-demo.mp4");
-  ff(["-f", "concat", "-safe", "0", "-i", join(work, "clips.txt"), "-c", "copy", "-movflags", "+faststart", video]);
+  await ff(["-f", "concat", "-safe", "0", "-i", join(work, "clips.txt"), "-c", "copy", "-movflags", "+faststart", video]);
   writeFileSync(join(OUT, "schema-compass-demo.srt"), srt.join("\n"));
   writeFileSync(join(OUT, "chapters.txt"), chapters.join("\n") + "\n");
   rmSync(work, { recursive: true, force: true });
@@ -218,7 +225,7 @@ async function main() {
   const frames = join(OUT, "frames"); rmSync(frames, { recursive: true, force: true }); mkdirSync(frames, { recursive: true });
   const home = mkdtempSync(join(tmpdir(), "sc-demo-home-"));
   const profile = mkdtempSync(join(tmpdir(), "sc-demo-chrome-"));
-  const server = spawn(PYTHON, ["-m", "schema_compass.cli", "serve", "--host", "127.0.0.1", "--port", String(APP_PORT), "--home", home, "--no-demo", "--no-ai"],
+  const server = spawn(PYTHON, [join(ROOT, "scripts/demo/serve.py"), "--port", String(APP_PORT), "--home", home],
                        { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] });
   const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, "--hide-scrollbars",
                                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "about:blank"], { stdio: "ignore" });
@@ -242,7 +249,7 @@ async function main() {
     }
     console.log(`\nCaptured ${stage.shots.length} shots in ${frames}`);
     if (!FRAMES_ONLY) {
-      const { video, seconds } = assemble(stage, scenes);
+      const { video, seconds } = await assemble(stage, scenes);
       console.log(`Video: ${video} (${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")})`);
     }
     cdp.ws.close();

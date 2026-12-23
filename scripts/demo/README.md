@@ -9,10 +9,13 @@
 - draft load SQL
 - sign-off and the S2T export
 - the dbt project for engineers
+- data checks on the loaded table
 - notifications to a Slack or Teams channel
 - adapting the app to your own migration
 
 It runs the app on a temporary, empty project folder, drives it in headless Chrome, and draws the captions and highlights on the page. It narrates each scene with the macOS `say` voice and joins everything with ffmpeg. Nothing is downloaded, and your own projects are never touched.
+
+The sample's target tables don't exist in Databricks, so for the data checks scene `serve.py` starts the app with a stand-in warehouse: it runs the app's own query on made-up rows in an in-memory SQLite table. The narration and caption say the data is made up.
 
 ## Requirements
 
