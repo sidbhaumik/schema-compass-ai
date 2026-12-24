@@ -1,6 +1,6 @@
 [project]
 name = "schema-compass"
-version = "1.14.0"
+version = "1.14.1"
 description = "Semantic source-to-target matching for data migrations across Snowflake and Databricks"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
