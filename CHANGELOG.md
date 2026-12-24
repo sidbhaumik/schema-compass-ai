@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Data types that differ only in upper or lower case or spaces, such as `DECIMAL(12, 2)` and `decimal(12,2)`, no longer count as changed. Importing from Unity Catalog, which writes types in lower case, over an uploaded file flagged decisions to recheck and showed signed-off tables as changed when nothing had.
+
 ## 1.14.0 (2026-12-23)
 
 ### Unity Catalog import

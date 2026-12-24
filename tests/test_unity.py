@@ -170,6 +170,24 @@ class ApiTests(unittest.TestCase):
         self.assertIn("1 decision to recheck", notifier.posts[-1][1]["text"])
         self.assertEqual(self.tables(), before | {"main.sales.orders", "Crm.core.people"})
 
+    def test_lower_case_types_do_not_flag_decisions(self):
+        table = "lumen.sales.returns"
+        with open(self.project.path("target"), newline="", encoding="utf-8") as handle:
+            rows = [dict(row(table, r["COLUMN_PHYSICAL_NAME"], r["COLUMN_DATATYPE"].lower())) for r in csv.DictReader(handle)
+                    if r["TABLE_PHYSICAL_NAME"] == table]
+        warehouse = FakeWarehouse(rows)
+        client = self.app(warehouse)
+        for target, source in (("refund_amount", "RFND_AMT"), ("return_id", "RTN_ID")):
+            saved = client.post(f"{self.base}/feedback", json=dict(target_table=table, target_column=target, decision="approved",
+                                reviewer="Ana", source_table="SRC_DW.SALES.RTN_TXN", source_column=source))
+            self.assertEqual(saved.status_code, 200, saved.text)
+        r = self.load(client, catalog="lumen", schemas=["sales"], keep_others=True, confirm=True).json()
+        self.assertEqual((r["changes"]["retyped_columns"], r["stale_decisions"]), (0, 0))
+        next(x for x in rows if x["COLUMN_PHYSICAL_NAME"] == "refund_amount")["COLUMN_DATATYPE"] = "decimal(14,2)"
+        warehouse.rows = rows
+        r = self.load(client, refresh=True).json()
+        self.assertEqual((r["changes"]["retyped_columns"], r["stale_decisions"]), (1, 1))
+
     def test_an_uploaded_file_ends_refreshing(self):
         client = self.app()
         self.load(client, catalog="main", schemas=["sales"], confirm=True)

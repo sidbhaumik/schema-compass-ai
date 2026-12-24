@@ -10,6 +10,7 @@ import re
 from .catalog import Catalog
 from .checks import CheckError
 from .connectors import DATABRICKS_SQL
+from .text import same_type
 from .value_maps import quote_text
 
 HIDDEN = {"system", "hive_metastore", "__databricks_internal"}  # no user tables, or no information_schema
@@ -98,8 +99,7 @@ def changes(current: list[dict], new: list[dict]) -> dict:
     return dict(removed_tables=sorted(t.name for t in old.tables if t.id.casefold() not in now_ids),
                 added_tables=sum(i not in old_ids for i in now_ids),
                 added_columns=len(after.keys() - before.keys()), removed_columns=len(before.keys() - after.keys()),
-                retyped_columns=sum((before[k] or "").casefold() != (after[k] or "").casefold()
-                                    for k in before.keys() & after.keys()))
+                retyped_columns=sum(not same_type(before[k], after[k]) for k in before.keys() & after.keys()))
 
 
 def label(selection: dict[str, list[str]]) -> str:

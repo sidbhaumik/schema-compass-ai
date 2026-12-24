@@ -189,6 +189,13 @@ def short_name(physical: str) -> str:
     return physical.rsplit(".", 1)[-1]
 
 
+def same_type(a: str | None, b: str | None) -> bool:
+    """Whether two data types are written the same, apart from case and spaces: Unity Catalog says decimal(12,2)
+    where an export may say DECIMAL(12, 2)."""
+    plain = lambda value: "".join((value or "").split()).casefold()
+    return plain(a) == plain(b)
+
+
 def type_family(value: str | None) -> str | None:
     if not value:
         return None

@@ -28,6 +28,7 @@ from .value_maps import MAX_ENTRIES, normalize as normalize_values, parse_rows a
 from .checks import CheckConfig, CheckError, DatabricksRunner, build as build_check, interpret as check_result
 from .dbt import export as dbt_export
 from .notify import EVENTS, Event, Notifier, check_webhook, field_link, public_base, settings_view
+from .text import same_type
 from .table_rules import (JOIN_TYPES, MAX_JOINS, for_display, join_text, load_sql, normalize_rules,
                           rule_warnings, suggested_rules)
 from .security import AuthConfig, Principal, RateLimiter, SecurityMiddleware, require, role_for
@@ -355,7 +356,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
         tcol = target.column(row["target_column"]) if row["target_column"] else None
         if row["target_column"] and tcol is None:
             return [f"The target column {row['target_column']} is no longer in {target.name}."]
-        if tcol is not None and row.get("target_datatype") and (tcol.data_type or "") != row["target_datatype"]:
+        if tcol is not None and row.get("target_datatype") and not same_type(tcol.data_type, row["target_datatype"]):
             problems.append(f"The target type changed from {row['target_datatype']} to {tcol.data_type or 'none'}.")
         if row["source_table"]:
             try:
@@ -366,7 +367,7 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
             scol = source.column(row["source_column"]) if row["source_column"] else None
             if row["source_column"] and scol is None:
                 problems.append(f"The source column {row['source_column']} is no longer in {source.name}.")
-            elif scol is not None and row.get("source_datatype") and (scol.data_type or "") != row["source_datatype"]:
+            elif scol is not None and row.get("source_datatype") and not same_type(scol.data_type, row["source_datatype"]):
                 problems.append(f"The source type changed from {row['source_datatype']} to {scol.data_type or 'none'}.")
         for ref in filter(None, (row.get("extra_sources") or "").split("|")):
             table, _, column = ref.rpartition(".")
