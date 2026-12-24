@@ -1,6 +1,6 @@
 # Walkthrough video
 
-`record.mjs` records the Schema Compass walkthrough: a narrated, captioned tour of the app for data and business analysts, about five minutes long. It covers:
+`record.mjs` records the Schema Compass walkthrough: a narrated, captioned tour of the app for data and business analysts, about six minutes long. It covers:
 - creating a project from a sample
 - finding a source, and the evidence behind it
 - recording decisions and bulk mapping
@@ -10,12 +10,13 @@
 - sign-off and the S2T export
 - the dbt project for engineers
 - data checks on the loaded table
+- importing metadata from Unity Catalog, and refreshing it
 - notifications to a Slack or Teams channel
 - adapting the app to your own migration
 
 It runs the app on a temporary, empty project folder, drives it in headless Chrome, and draws the captions and highlights on the page. It narrates each scene with the macOS `say` voice and joins everything with ffmpeg. Nothing is downloaded, and your own projects are never touched.
 
-The sample's target tables don't exist in Databricks, so for the data checks scene `serve.py` starts the app with a stand-in warehouse: it runs the app's own query on made-up rows in an in-memory SQLite table. The narration and caption say the data is made up.
+The sample's target tables don't exist in Databricks, so for the data checks scene `serve.py` starts the app with a stand-in warehouse: it runs the app's own query on made-up rows in an in-memory SQLite table. The narration and caption say the data is made up. For the Unity Catalog import, it lists the sample's own target tables.
 
 ## Requirements
 

@@ -43,6 +43,11 @@ class CompareTests(unittest.TestCase):
         self.assertIn("no longer in", describe(changes["gone"]))
         self.assertFalse(compare(old, old)["changed"])
 
+    def test_types_written_differently_are_the_same(self):
+        version = lambda data_type: dict(fields=[field("a", data_type=data_type)], rules=None)
+        self.assertFalse(compare(version("DECIMAL(12, 2)"), version("decimal(12,2)"))["changed"])
+        self.assertEqual(compare(version("DECIMAL(12,2)"), version("decimal(14,2)"))["fields"][0]["what"], ["target type"])
+
 
 class ApiTests(unittest.TestCase):
     def setUp(self):

@@ -12,6 +12,7 @@ from .catalog import Table
 from .feedback import display_table
 from .quality import describe as rules_text, summary as rules_summary
 from .table_rules import for_display, join_text
+from .text import same_type
 from .value_maps import summary as map_summary
 
 COMPARED = ("status", "source", "mapping_type", "transformation", "extra_sources", "data_type", "value_map", "quality")
@@ -79,7 +80,7 @@ def compare(old: dict, new: dict) -> dict:
             changes.append(dict(column=name, change="removed", what=[], before=_view(before[name]), after=None))
         else:
             a, b = _view(before[name]), _view(after[name])
-            what = [k for k in COMPARED if a[k] != b[k]]
+            what = [k for k in COMPARED if not (same_type(a[k], b[k]) if k == "data_type" else a[k] == b[k])]
             if what:
                 changes.append(dict(column=name, change="changed", what=[LABELS[k] for k in what], before=a, after=b))
     rules_changed = (old.get("rules") or None) != (new.get("rules") or None)
