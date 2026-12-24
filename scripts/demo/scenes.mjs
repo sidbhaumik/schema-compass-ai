@@ -76,7 +76,7 @@ export const SCENES = [
     narration: "Schema Compass helps data and business analysts find the source for every field in a new target system, and turn those decisions into a signed-off source to target specification. This walkthrough uses the built-in retail sample, then shows how to adapt it to your own migration.",
     async run(s) {
       await s.html(card(`<h1>Find the source for every target field.</h1><p>Match fields with evidence, record decisions as a team, and hand over a signed-off source-to-target spec with draft load SQL.</p>
-        <p class="muted" style="margin-top:28px">A walkthrough for data and business analysts · about 5 minutes</p>`));
+        <p class="muted" style="margin-top:28px">A walkthrough for data and business analysts · about 6 minutes</p>`));
       await s.shot("");
     },
   },
@@ -271,6 +271,29 @@ export const SCENES = [
     },
   },
   {
+    // Before notifications: a refresh can flag decisions to recheck, which would post to the channel.
+    id: "unity", title: "Import from Unity Catalog",
+    narration: "Tables change while you work, so keep the metadata current. If your tables are in Databricks, a project owner can import it straight from Unity Catalog, with no export. Pick a catalog and its schemas, and keep the rest of the project as it is. Later, Refresh reads the same schemas again. Here, one column has a new data type, so the decision that used it is flagged to recheck.",
+    async run(s) {
+      await s.go("/");
+      await nav(s, "setup");
+      await s.shot("Bring in metadata straight from Databricks, with no export", { highlight: ['[data-unity="target"]'], weight: 1.2 });
+      await s.click('[data-unity="target"]');
+      await s.wait(600);
+      await s.type("#unityCatalog", "lumen");
+      await s.wait(600);
+      await s.click('#unitySchemas [data-schema][value="sales"]');
+      await s.click('[name="unityMode"][value="keep"]');
+      await s.shot("Pick a catalog and its schemas, and keep the rest", { highlight: ["#unitySchemas", "#unityMode"], weight: 1.4 });
+      await s.click("#unityGo");
+      await s.wait(4000);  // the result, once its toast has gone
+      await s.click('[data-unity-refresh="target"]');
+      await s.wait(1500);
+      await s.scroll("#tgtCard", "start");
+      await s.shot("Refresh says what changed, and which decisions to recheck", { highlight: ["#targetMsg"], weight: 1.7 });
+    },
+  },
+  {
     id: "notify", title: "Notifications",
     narration: "So nobody has to keep checking the app, a project owner can connect a Slack or Microsoft Teams channel. The channel hears when fields are assigned, discussed or signed off, and each message links straight to the field and its discussion. With a mail server set up, people also get an email when a field is assigned to them.",
     async run(s) {
@@ -287,10 +310,10 @@ export const SCENES = [
   },
   {
     id: "adapt", title: "Adapt it to your migration",
-    narration: "To use it on your own migration, open Project setup. Upload source and target metadata as CSV, from a Snowflake export, or from Unity Catalog. Then add what your team already knows: a glossary of words that differ between the two systems, earlier S2T sheets, Slack exports and notes, and column profiles. Good descriptions and a short glossary make the biggest difference.",
+    narration: "To use it on your own migration, open Project setup. Upload source and target metadata as CSV, from a Snowflake export, or import it from Unity Catalog. Then add what your team already knows: a glossary of words that differ between the two systems, earlier S2T sheets, Slack exports and notes, and column profiles. Good descriptions and a short glossary make the biggest difference.",
     async run(s) {
       await nav(s, "setup");
-      await s.shot("Upload source and target metadata: CSV, Snowflake export or Unity Catalog", { highlight: ["#srcCard", "#tgtCard"], weight: 1.2 });
+      await s.shot("Add source and target metadata: CSV, Snowflake export or Unity Catalog", { highlight: ["#srcCard", "#tgtCard"], weight: 1.2 });
       await s.shot("Add a glossary, earlier S2T sheets, Slack exports and notes", { highlight: ["#docCard"], weight: 1.2 });
       await s.scroll("#profileCard", "start");
       await s.shot("Column profiles add null shares, distinct counts and example values", { highlight: ["#profileCard"], weight: 1 });
