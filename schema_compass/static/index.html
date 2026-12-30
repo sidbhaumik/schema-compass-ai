@@ -113,7 +113,9 @@
   <div class="card" id="profileCard"></div>
   <div class="card" id="shareCard"></div>
   <div class="card hide" id="notifyCard"></div>
-  <div class="card" id="dangerCard"><h2>Danger zone</h2><div class="row"><span class="muted small">Hides this project. Its files are kept and an administrator can restore it.</span><span class="spacer"></span><button class="sm" id="deleteProject">Delete project</button></div></div>
+  <div class="card" id="backupCard"><h2>Backup</h2><div class="row"><span class="muted small" style="flex:1;min-width:220px">One file with the metadata, documents, decisions, comments, rules, sign-offs and activity. Restore it here or on another server with <b>New</b>. It includes your team's names and notes, so store it carefully.</span><a class="btn sm" id="backupLink" href="#">Download backup</a></div></div>
+  <div class="card hide" id="deletedCard"></div>
+  <div class="card" id="dangerCard"><h2>Danger zone</h2><div class="row"><span class="muted small">Hides this project from everyone. An owner can bring it back from this page.</span><span class="spacer"></span><button class="sm" id="deleteProject">Delete project</button></div></div>
 </section>
 </main>
 
@@ -250,6 +252,9 @@
     <h3 style="margin-top:14px">Start from a sample</h3>
     <p class="muted small" style="margin-top:0">Fictional, ready-to-use scenarios with metadata, documents and suggested searches. Download the files to practice uploading them yourself.</p>
     <div id="sampleList" class="samples"></div>
+    <h3 style="margin-top:18px">Or restore a backup</h3>
+    <p class="muted small" style="margin-top:0">Creates a new project from a file made with <b>Download backup</b>. You become its owner; add people and notifications again afterwards.</p>
+    <div class="row"><label class="btn sm" for="backupFile" style="margin:0;cursor:pointer">Choose a backup file</label><input type="file" id="backupFile" accept=".zip" class="hide"><span class="small" id="backupMsg" role="status" style="flex:1"></span></div>
     <h3 style="margin-top:18px">Or start empty</h3>
     <label for="pName">Name</label><input id="pName" maxlength="80" placeholder="e.g. Warehouse consolidation wave 2">
     <label for="pDesc" style="margin-top:10px">Description <span style="font-weight:400">(optional)</span></label><input id="pDesc" maxlength="500">

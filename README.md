@@ -295,10 +295,11 @@ Download the results as **Excel** or **CSV**. The download has the recommendatio
 
 ## Where your data goes
 
-- **Stays on your server:** uploaded metadata, documents, decisions and exports. They live in `./workspace` (`/data` in Docker), or wherever `SCHEMA_COMPASS_HOME` points. Back up that folder.
+- **Stays on your server:** uploaded metadata, documents, decisions and exports. They live in `./workspace` (`/data` in Docker), or wherever `SCHEMA_COMPASS_HOME` points. Back up that folder, or save one project at a time with **Project setup → Download backup**.
+- **Moving a project:** download its backup, then select **New → Restore a backup** on the other server. The backup holds your team's decisions, comments and names, so store it carefully.
 - **Never touched:** actual data rows. Column profiles are statistics an owner chose to upload; Schema Compass never connects to the data to compute them.
 - **Sent to Anthropic only when AI review is ticked:** the target field's metadata, the top candidates' metadata and related document snippets.
-- **Deleting a project** only hides it. Its files stay in place and an administrator can restore it.
+- **Deleting a project** only hides it. Its files stay in place, and an owner can bring it back from **Project setup → Deleted projects**.
 
 ## Deploy for a team
 

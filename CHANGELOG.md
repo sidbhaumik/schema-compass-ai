@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Backup and restore
+- **Download backup** in **Project setup** saves everything in a project as one file: metadata, documents, column profiles, decisions, comments, assignments, rules, value mappings, sign-offs, data check results and activity.
+- **New → Restore a backup** turns that file into a new project, on the same server or another one. That's also how to move a project from your own machine to a team server.
+- **Deleted projects** in **Project setup** lists the projects you own that were deleted, with a button to bring each one back. It no longer takes an administrator editing files on the server.
+- A backup leaves out who the project was shared with and its Slack or Teams webhook. Its contents are checked before anything is saved.
+
 ## 1.14.1 (2026-12-23)
 
 ### Fixed

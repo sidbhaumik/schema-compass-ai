@@ -440,11 +440,30 @@ class Workspace:
         self.sync(root / "project.json")
         return self.get(pid)
 
-    def delete(self, pid: str):
-        """Hide a project. Files are kept (and can be restored by removing ``deleted_at``)."""
+    def deleted(self) -> list[Project]:
+        """Hidden projects, the most recently deleted first."""
+        self.projects()  # loads every project folder
+        found = [p for p in list(self._projects.values()) if p.meta.get("deleted_at")]
+        return sorted(found, key=lambda p: p.meta["deleted_at"], reverse=True)
+
+    def undelete(self, pid: str) -> Project:
+        """Bring back a hidden project, with everything it had."""
+        project = next((p for p in self.deleted() if p.id == pid), None)
+        if project is None:
+            raise KeyError(pid)
+        with self._lock:
+            project.meta.pop("deleted_at", None)
+            project.meta.pop("deleted_by", None)
+            project.save_meta()
+        return project
+
+    def delete(self, pid: str, by: str | None = None):
+        """Hide a project. Its files are kept, and ``undelete`` brings it back."""
         project = self.get(pid)
         with self._lock:
             project.meta["deleted_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            if by:
+                project.meta["deleted_by"] = by
             project.save_meta()
             project.invalidate()
 

@@ -18,7 +18,7 @@ function applyRole() {
   $("#aiToggle").disabled = !ai || !can("reviewer");
   $("#bulkAi").disabled = !ai || !can("reviewer");
   $("#bulkUploadCard").classList.toggle("hide", !!S.project && !can("reviewer"));
-  $("#dangerCard").classList.toggle("hide", !S.project || !can("owner"));
+  ["#dangerCard", "#backupCard"].forEach(s => $(s).classList.toggle("hide", !S.project || !can("owner")));
   $("#newProjectBtn").classList.toggle("hide", !S.config.can_create);
   const role = S.project?.my_role;
   $("#userChip").innerHTML = S.config.user ? `<b>${esc(S.config.user)}</b>${role ? ` <span class="role">${esc(role)}</span>` : ""}` : "";
@@ -81,7 +81,7 @@ async function loadProject() {
 }
 $("#projectSel").addEventListener("change", e => { S.pid = e.target.value; loadProject(); });
 $("#newProjectBtn").addEventListener("click", async () => {
-  $("#pName").value = ""; $("#pDesc").value = ""; $("#projectDlg").showModal();
+  $("#pName").value = ""; $("#pDesc").value = ""; $("#backupMsg").textContent = ""; $("#projectDlg").showModal();
   try {
     const samples = await api("/api/samples");
     $("#sampleList").innerHTML = samples.map(m => `<div class="sample"><div class="info"><b>${esc(m.name)}</b><span class="muted small">${esc(m.tagline)}</span>
@@ -99,14 +99,37 @@ $("#sampleList").addEventListener("click", async e => {
     toast(`${p.name} is ready. Try one of the suggested searches.`);
   } catch (err) { toast(err.message); b.disabled = false; b.textContent = "Create"; }
 });
+$("#backupFile").addEventListener("change", async e => {
+  const file = e.target.files[0], msg = $("#backupMsg"); if (!file) return;
+  e.target.value = ""; e.target.disabled = true; msg.textContent = `Restoring ${file.name}…`;
+  const fd = new FormData(); fd.append("file", file);
+  try {
+    const p = await api("/api/backups/restore", { method: "POST", body: fd });
+    $("#projectDlg").close("cancel"); location.hash = "#setup"; await loadProjects(p.id); toast(`${p.name} is restored.`);
+  } catch (err) { msg.innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+  e.target.disabled = false;
+});
 $("#projectDlg").addEventListener("close", async () => {
   if ($("#projectDlg").returnValue !== "ok" || !$("#pName").value.trim()) return;
   try { const p = await api("/api/projects", { method: "POST", body: JSON.stringify({ name: $("#pName").value, description: $("#pDesc").value }) });
     location.hash = "#setup"; await loadProjects(p.id); toast("Project created. Upload metadata to begin."); } catch (e) { toast(e.message); }
 });
 $("#deleteProject").addEventListener("click", async () => {
-  if (!S.pid || !confirm(`Delete project "${S.project.name}"? It is hidden; its files are kept.`)) return;
+  if (!S.pid || !confirm(`Delete project "${S.project.name}"? Nobody will see it, but an owner can bring it back from Project setup.`)) return;
   await api(P(""), { method: "DELETE" }); store.set("project", ""); await loadProjects(); toast("Project deleted.");
+});
+async function renderDeleted() {
+  const card = $("#deletedCard"); let list = [];
+  try { list = await api("/api/deleted-projects"); } catch { /* the rest of the page still works */ }
+  card.classList.toggle("hide", !list.length);
+  card.innerHTML = !list.length ? "" : `<details class="more"><summary>Deleted projects (${list.length})</summary><table class="grid small" style="margin-top:10px"><tbody>${list.map(d => `<tr><td><b>${esc(d.name)}</b></td>
+    <td class="muted">Deleted ${esc(d.deleted_at.slice(0, 10))}${d.deleted_by ? ` by ${esc(d.deleted_by)}` : ""}</td>
+    <td style="text-align:right"><button class="sm" data-undelete="${esc(d.id)}" aria-label="Bring back ${esc(d.name)}">Bring back</button></td></tr>`).join("")}</tbody></table></details>`;
+}
+$("#deletedCard").addEventListener("click", async e => {
+  const b = e.target.closest("[data-undelete]"); if (!b) return; b.disabled = true;
+  try { const p = await api(`/api/deleted-projects/${encodeURIComponent(b.dataset.undelete)}/restore`, { method: "POST" }); await loadProjects(p.id); toast(`${p.name} is back.`); }
+  catch (err) { toast(err.message); b.disabled = false; }
 });
 
 /* ---------------- typeahead ---------------- */
@@ -967,6 +990,7 @@ function metaCard(side, n, title, blurb) {
 }
 function renderSetup() {
   const p = S.project;
+  renderDeleted();
   if (!p) {
     $("#setupTitle").textContent = "Create your first project";
     $("#setupLead").textContent = "Select New in the top bar to create a project, then upload metadata.";
@@ -974,7 +998,9 @@ function renderSetup() {
   }
   $("#setupTitle").textContent = p.name;
   $("#setupLead").innerHTML = esc((p.description ? p.description + " " : "") + (p.ready ? "This project is ready. Replace files at any time; changes apply immediately." : "Upload metadata for both organizations to start matching."))
-    + (p.sample ? ` <a href="/api/samples/${encodeURIComponent(p.sample)}.zip" download>Download this sample's files</a>.` : "");
+    + (p.sample ? ` <a href="/api/samples/${encodeURIComponent(p.sample)}.zip" download>Download this sample's files</a>.` : "")
+    + (p.restored ? ` <span class="small">Restored from a backup made on ${esc(p.restored.backup_made_at.slice(0, 10))}.</span>` : "");
+  $("#backupLink").href = P("/backup.zip");
   $("#srcCard").innerHTML = metaCard("source", 1, "Source metadata", "The organization or system you are migrating from.");
   $("#tgtCard").innerHTML = metaCard("target", 2, "Target metadata", "The data products you are building, in Snowflake or Databricks.");
   const files = p.knowledge_files || [];
