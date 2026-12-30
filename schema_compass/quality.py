@@ -133,9 +133,9 @@ def describe(rules: dict | None) -> str:
 def _bound_literal(value: str, data_type: str | None, platform: str = "SNOWFLAKE") -> str:
     family = type_family(data_type)
     if family == "DATE":
-        return f"DATE '{value}'"
+        return f"DATE {quote_text(value, platform)}"
     if family == "TIMESTAMP":
-        return f"TIMESTAMP '{value}'"
+        return f"TIMESTAMP {quote_text(value, platform)}"
     return literal(value, data_type, platform)
 
 

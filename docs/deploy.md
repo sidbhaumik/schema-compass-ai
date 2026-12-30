@@ -21,13 +21,15 @@ In `proxy` mode each project has members with one of three roles:
 | --- | --- |
 | Viewer | Search, see recommendations and decisions, export spreadsheets |
 | Reviewer | Everything a viewer can, plus approve or reject mappings, comment and assign fields, set table rules, value mappings and data quality rules, add documents, run bulk mapping and use AI review |
-| Owner | Everything a reviewer can, plus sign off tables, replace metadata, remove documents, manage members and visibility, view the activity log and delete the project |
+| Owner | Everything a reviewer can, plus sign off tables, replace metadata, remove documents, manage members and visibility, view the activity log, download a backup, and delete the project or bring it back |
 
 - **Owners:** whoever creates a project is its owner. Admins (`SCHEMA_COMPASS_ADMINS`) are owners of every project.
 - **Visibility:** new projects are visible only to their members. An owner adds people in **Project setup → Sharing**, or opens the project to everyone signed in, as viewers.
 - **Older projects:** projects created before roles existed stay open to everyone signed in, as reviewers, until an owner adds members.
 - **Activity log:** every upload, membership change, decision and deletion is recorded per project.
-- **Restoring a deleted project:** deleting a project only hides it. An administrator can restore it by removing the `deleted_at` line from the project's `project.json` in the project storage folder (on Databricks Apps, the copy on the Unity Catalog volume), then restarting the server.
+- **Restoring a deleted project:** deleting a project only hides it. An owner or administrator can bring it back from **Project setup → Deleted projects**.
+- **Backups:** an owner can save a project as one file with **Project setup → Download backup**. Anyone who can create projects can turn it into a new project with **New → Restore a backup**, on this server or another. The person restoring it becomes its owner. Members and the notification webhook aren't in the file, so add them again. For scheduled backups of every project, copy the storage folder or volume.
+- **Trusting a backup:** a backup is an ordinary file that someone could edit, so the names on its decisions, sign-offs and activity are only as reliable as the file. Restored projects say so in **Project setup**, and the activity log records who restored them.
 
 ## Docker
 

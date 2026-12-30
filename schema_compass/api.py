@@ -10,11 +10,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from . import __version__, unity
+from . import __version__, backup, unity
 from .excel import workbook
 from .export import COLUMNS as SHEET_COLUMNS, bulk_requests, result_row, to_csv
 from .feedback import MAX_ASSIGNEE, MAX_COMMENT, MAX_EXTRA_SOURCES, S2T_COLUMNS, display_table
@@ -218,10 +219,10 @@ def index_page() -> str:
     return html
 
 
-async def read_upload(file: UploadFile) -> bytes:
-    data = await file.read(MAX_UPLOAD + 1)
-    if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "File is larger than 25 MB.")
+async def read_upload(file: UploadFile, limit: int = MAX_UPLOAD) -> bytes:
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(413, f"File is larger than {limit // (1024 * 1024)} MB.")
     if not data:
         raise HTTPException(400, "The file is empty.")
     return data
@@ -658,8 +659,55 @@ def create_app(workspace: Workspace, *, embedder=None, reranker=None, samples_di
     def delete_project(pid: str, request: Request):
         user, p, _ = access(request, pid, "owner")
         p.audit(user.email, "project_deleted")
-        workspace.delete(pid)
+        workspace.delete(pid, by=None if user.is_local else user.email)
         return dict(deleted=pid)
+
+    @app.get("/api/deleted-projects")
+    def deleted_projects(request: Request):
+        """Deleted projects the person owns, which they can bring back."""
+        user = who(request)
+        return [dict(id=p.id, name=p.meta["name"], deleted_at=p.meta["deleted_at"], deleted_by=p.meta.get("deleted_by"))
+                for p in workspace.deleted() if role_for(user, p.meta) == "owner"]
+
+    @app.post("/api/deleted-projects/{pid}/restore")
+    def undelete_project(pid: str, request: Request):
+        user = who(request)
+        p = next((p for p in workspace.deleted() if p.id == pid), None)
+        if p is None:
+            raise HTTPException(404, "Project not found.")
+        require(user, p.meta, "owner")
+        limit(user, "write")
+        p = workspace.undelete(pid)
+        p.audit(user.email, "project_undeleted")
+        return summary(p, user)
+
+    @app.get("/api/projects/{pid}/backup.zip")
+    def download_backup(pid: str, request: Request):
+        """Everything in the project as one file. Owners only: it includes the activity log."""
+        user, p, _ = access(request, pid, "owner")
+        limit(user, "bulk")
+        try:
+            data = backup.create(p)
+        except ValueError as error:
+            raise HTTPException(413, str(error))
+        p.audit(user.email, "backup_downloaded")
+        name = re.sub(r"[^a-z0-9]+", "-", p.meta["name"].lower()).strip("-")[:40] or "project"
+        return Response(data, media_type="application/zip", headers={"Content-Disposition":
+                        f'attachment; filename="{name}-backup-{datetime.now(timezone.utc):%Y-%m-%d}.zip"'})
+
+    @app.post("/api/backups/restore")
+    async def restore_backup(request: Request, file: UploadFile = File(...)):
+        """Create a new project from a backup. The person restoring it becomes its owner."""
+        user = who(request)
+        owner = owner_for_new(user)
+        limit(user, "bulk")
+        data = await read_upload(file, backup.MAX_BACKUP)
+        try:
+            p = await run_in_threadpool(backup.restore, workspace, data, owner=owner, by=user.email)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        p.audit(user.email, "project_restored_from_backup", backup_made_at=p.meta["restored"]["backup_made_at"])
+        return summary(p, user)
 
     @app.get("/api/projects/{pid}")
     def get_project(pid: str, request: Request):

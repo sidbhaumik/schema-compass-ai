@@ -27,6 +27,7 @@ Protections in place:
 - **Browser hardening:** a strict Content-Security-Policy with no inline scripts, `X-Frame-Options: DENY`, `nosniff` and no-store caching for API responses.
 - **Rate limits** on uploads, bulk mapping, AI review and other writes.
 - **Upload hardening:** a 25 MB file limit, row and column limits, and Excel zip-bomb and fake-file checks.
+- **Backups are checked like uploads:** the decision log is JSON rather than a database file, every value is validated before it is stored, and a project appears only if the whole backup can be read. Backups leave out members and the notification webhook.
 - **Formula-injection protection** in CSV exports.
 - **Activity log** per project (uploads, membership changes, decisions, deletions), visible to owners.
 - **Supply chain:** pinned dependencies (`requirements.lock`), weekly Dependabot updates, `pip-audit` in CI and CodeQL analysis.

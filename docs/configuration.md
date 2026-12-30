@@ -80,8 +80,8 @@ The first start downloads the model, about 90 MB.
 
 | Limit | Value |
 | --- | --- |
-| Upload size | 25 MB per file |
+| Upload size | 25 MB per file, 100 MB for a project backup |
 | Rows / columns per metadata or list file | 250,000 rows, 200 columns |
 | Glossary | 2,000 equivalences per project, terms up to 100 characters |
 | Bulk mapping | 5,000 columns per upload (50 with AI review) |
-| Rate limits per user per hour | 60 uploads, 30 bulk runs, 60 AI reviews, 600 other changes |
+| Rate limits per user per hour | 60 uploads, 30 bulk runs, backups and restores, 60 AI reviews, 600 other changes |
