@@ -13,6 +13,7 @@
 - importing metadata from Unity Catalog, and refreshing it
 - notifications to a Slack or Teams channel
 - adapting the app to your own migration
+- backing up a project, restoring it, and bringing back a deleted one
 
 It runs the app on a temporary, empty project folder, drives it in headless Chrome, and draws the captions and highlights on the page. It narrates each scene with the macOS `say` voice and joins everything with ffmpeg. Nothing is downloaded, and your own projects are never touched.
 
