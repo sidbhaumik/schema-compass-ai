@@ -320,6 +320,33 @@ export const SCENES = [
     },
   },
   {
+    // Last of the app scenes: it ends with a second copy of the project, deleted.
+    id: "backup", title: "Back up and restore",
+    narration: "Your team's decisions are worth keeping safe. Download backup saves the whole project as one file: metadata, documents, decisions, comments, rules and sign-offs. To restore it, select New and choose the file. You get a new project with all of that in it, on the same server or another one, so it's also how to move from your own machine to a team server. And if a project is deleted by mistake, an owner can bring it back.",
+    async run(s) {
+      await s.go("/");
+      await nav(s, "setup");
+      await s.scroll("#backupCard", "center");
+      await s.shot("One file with everything the team has recorded", { highlight: ["#backupCard"], weight: 1.4 });
+      await s.click("#newProjectBtn");
+      await s.scroll('label[for="backupFile"]', "center");
+      await s.shot("Restore it as a new project, here or on another server", { highlight: ['label[for="backupFile"]'], weight: 1 });
+      // The app's own download goes back in through its own file picker.
+      const before = (await s.api("/api/projects")).length;
+      await s.eval(`const blob = await (await fetch(document.querySelector("#backupLink").href)).blob(); const files = new DataTransfer();
+        files.items.add(new File([blob], "retail-acquisition-backup.zip")); const input = document.querySelector("#backupFile");
+        input.files = files.files; input.dispatchEvent(new Event("change")); await __demo.sleep(5000);`);  // until its toast has gone
+      if ((await s.api("/api/projects")).length !== before + 1) throw new Error("The backup wasn't restored.");
+      await nav(s, "reviews");
+      await s.scroll(`#progressOut tr :: ${RETURNS}`, "center");
+      await s.shot("The restored project, with its decisions and sign-offs", { highlight: ["#progressOut tr :: lumen.sales.orders", `#progressOut tr :: ${RETURNS}`], weight: 1.3 });
+      await nav(s, "setup");
+      await s.eval(`window.confirm = () => true; document.querySelector("#deleteProject").click(); await __demo.sleep(5000); document.querySelector("#deletedCard details").open = true;`);
+      await s.scroll("#deletedCard", "center");
+      await s.shot("Deleted by mistake? An owner can bring it back", { highlight: ["#deletedCard"], weight: 1 });
+    },
+  },
+  {
     id: "measure", title: "Measure and roll out", card: true,
     narration: "Before you rely on it, label fifty to a hundred of your own fields and run the evaluate command, to see how well it matches on your data, with and without your documents. Then run it for your team with Docker or as a Databricks App, where people sign in and get viewer, reviewer or owner access.",
     async run(s) {
