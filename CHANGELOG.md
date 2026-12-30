@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15.0 (2026-12-29)
 
 ### Backup and restore
 - **Download backup** in **Project setup** saves everything in a project as one file: metadata, documents, column profiles, decisions, comments, assignments, rules, value mappings, sign-offs, data check results and activity.
